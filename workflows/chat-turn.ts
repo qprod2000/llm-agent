@@ -115,6 +115,7 @@ export async function chatTurn(input: ChatTurnInput) {
     modelServed,
     steps: result.steps.length,
     usage,
+    toolCalls: result.steps.flatMap((s) => s.toolCalls.map((c) => c.toolName)),
   });
 
   return { status, steps: result.steps.length };

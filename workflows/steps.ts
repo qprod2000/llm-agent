@@ -75,12 +75,14 @@ export async function finishTurnStep(args: {
   modelServed?: string;
   steps: number;
   usage: { inputTokens: number; outputTokens: number; totalTokens: number };
+  /** Nama tool yang dipanggil, berurutan (boleh berulang). Hanya untuk log. */
+  toolCalls?: string[];
 }) {
   "use step";
   if (args.message && args.message.parts.length > 0) {
     await upsertAssistantMessage(args.chatId, args.message);
   }
-  await db()
+  const updated = await db()
     .update(runs)
     .set({
       status: args.status,
@@ -92,5 +94,25 @@ export async function finishTurnStep(args: {
       totalTokens: args.usage.totalTokens,
       finishedAt: new Date(),
     })
-    .where(and(eq(runs.id, args.runId), eq(runs.status, "running")));
+    .where(and(eq(runs.id, args.runId), eq(runs.status, "running")))
+    .returning({ startedAt: runs.startedAt });
+
+  // Satu baris log per run, hanya saat status benar-benar berubah (retry step
+  // tidak mencetak dua kali). Tanpa isi pesan atau output tool.
+  if (updated.length > 0) {
+    const line = {
+      event: "chat_run",
+      runId: args.runId,
+      chatId: args.chatId,
+      status: args.status,
+      model: args.modelServed ?? null,
+      steps: args.steps,
+      tools: args.toolCalls ?? [],
+      inputTokens: args.usage.inputTokens,
+      outputTokens: args.usage.outputTokens,
+      durationMs: Date.now() - updated[0].startedAt.getTime(),
+      ...(args.error ? { error: args.error.slice(0, 300) } : {}),
+    };
+    (args.status === "failed" ? console.error : console.log)(`[chat_run] ${JSON.stringify(line)}`);
+  }
 }
