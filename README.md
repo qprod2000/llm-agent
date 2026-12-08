@@ -82,9 +82,20 @@ proxy.ts                   cookie uid bertanda tangan
 - **Self-host produksi:** pakai [Postgres World](https://workflow-sdk.dev/worlds/postgres), atau minimal set `WORKFLOW_LOCAL_DATA_DIR` ke folder di luar `.next`, karena `next build` mengosongkan `.next` (run yang sedang berjalan ikut hilang). Local World hanya untuk satu proses.
 - **Melihat run:** `npx workflow web` (dashboard lokal: step, retry, input/output tiap step). Data workflow lokal ada di `.next/workflow-data`, jadi jalankan dengan `WORKFLOW_LOCAL_DATA_DIR=.next/workflow-data`.
 
+## Login dengan Cloudflare Access
+
+Login diurus Cloudflare Access (Zero Trust); app hanya memverifikasi JWT yang dikirim Cloudflare (`lib/access.ts`, dipanggil di `proxy.ts`).
+
+1. Domain di Cloudflare: tambahkan record `CNAME` (mis. `chat` → `cname.vercel-dns.com`, Proxied), lalu tambahkan domain yang sama di Vercel (Project → Settings → Domains). SSL/TLS mode Cloudflare: **Full (strict)**.
+2. Zero Trust → Access → Applications → Add → **Self-hosted**, domain `chat.domainanda.com`. Policy: **Allow**, selector **Emails** = email yang boleh masuk. Login method: One-time PIN (kode ke email) atau Google/GitHub.
+3. Salin **Application Audience (AUD) Tag** aplikasi tersebut dan nama tim (`<tim>.cloudflareaccess.com`, ada di Settings → Custom Pages / Team domain).
+4. Di Vercel isi `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD`, opsional `ALLOWED_EMAILS`, lalu redeploy.
+
+Setelah aktif, semua request tanpa JWT valid (termasuk lewat URL `*.vercel.app`) mendapat 403. uid user = `cf:<sub>` dari Access, jadi sama di semua perangkat dan kuota tidak bisa direset dengan menghapus cookie. Chat lama milik uid anonim tidak ikut pindah.
+
 ## Batasan yang perlu diketahui
 
-- **Identitas user anonim.** Cookie `uid` bertanda tangan memisahkan percakapan antar-browser, tapi itu bukan login. User yang menghapus cookie mendapat identitas baru (dan kuota baru), karena itu ada `DAILY_TOKEN_BUDGET_GLOBAL`. Tambahkan auth sungguhan sebelum app dipakai publik.
+- **Tanpa Cloudflare Access, identitas user anonim.** Cookie `uid` bertanda tangan memisahkan percakapan antar-browser, tapi itu bukan login: user yang menghapus cookie mendapat kuota baru (karena itu ada `DAILY_TOKEN_BUDGET_GLOBAL`). Aktifkan login di bawah sebelum app dipakai publik.
 - **Durabilitas per step.** Step yang sedang berjalan saat proses mati dijalankan ulang dari awal. Untuk panggilan model, artinya satu request ulang ke OpenRouter (teks parsial dibuang otomatis lewat `reset-step`). Untuk tool, ledger mencegah pengulangan jika tool sudah selesai, tapi tool yang mati DI TENGAH eksekusi akan dijalankan lagi: buat tool dengan efek samping idempoten.
 - **Konfigurasi dibekukan per run.** Model, `MAX_STEPS`, dan prompt dikirim sebagai argumen saat run dimulai. Mengubah env tidak memengaruhi run yang sedang berjalan.
 - **Budget bisa sedikit terlampaui.** Usage baru tercatat saat run selesai, jadi run yang sedang berjalan belum terhitung.

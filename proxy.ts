@@ -1,13 +1,31 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { accessEnabled, verifyAccess } from "@/lib/access";
 import { SESSION_COOKIE, signUid, verifyUid } from "@/lib/session";
 
-// Next.js 16: `proxy.ts` (dulu `middleware.ts`). Memberi setiap browser
-// cookie uid bertanda tangan sebelum halaman atau API dipanggil.
+// Next.js 16: `proxy.ts` (dulu `middleware.ts`).
+// - Cloudflare Access aktif: setiap request wajib membawa JWT Access yang valid,
+//   dan uid diturunkan dari identitas Access (sama di semua perangkat).
+// - Tidak aktif: setiap browser mendapat uid anonim acak.
+// Route handler tetap membaca cookie uid bertanda tangan; proxy menimpanya di
+// request yang diteruskan, jadi cookie palsu/lama tidak bisa dipakai.
 export async function proxy(req: NextRequest) {
-  const existing = await verifyUid(req.cookies.get(SESSION_COOKIE)?.value);
-  if (existing) return NextResponse.next();
+  let uid: string;
+  if (accessEnabled) {
+    const who = await verifyAccess(req.headers);
+    if (!who) {
+      return new NextResponse("Akses ditolak. Buka aplikasi lewat domain yang dilindungi Cloudflare Access.", {
+        status: 403,
+        headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
+      });
+    }
+    uid = `cf:${who.sub}`;
+    if ((await verifyUid(req.cookies.get(SESSION_COOKIE)?.value)) === uid) return NextResponse.next();
+  } else {
+    if (await verifyUid(req.cookies.get(SESSION_COOKIE)?.value)) return NextResponse.next();
+    uid = crypto.randomUUID();
+  }
 
-  const value = await signUid(crypto.randomUUID());
+  const value = await signUid(uid);
   // Teruskan ke request saat ini juga, supaya halaman pertama sudah punya uid.
   const headers = new Headers(req.headers);
   const others = (req.headers.get("cookie") ?? "")
