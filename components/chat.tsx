@@ -4,7 +4,7 @@ import { useChat } from "@ai-sdk/react";
 import { WorkflowChatTransport } from "@ai-sdk/workflow/client";
 import { getToolOrDynamicToolName, isToolUIPart } from "ai";
 import Link from "next/link";
-import { Sidebar, useSidebarData } from "@/components/sidebar";
+import { moveChat, Sidebar, useSidebarData } from "@/components/sidebar";
 import { useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -177,13 +177,9 @@ export function Chat({
       setProjectId(next);
       return;
     }
-    const res = await fetch(`/api/chats/${encodeURIComponent(id)}`, {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ projectId: next }),
-    });
-    if (!res.ok) {
-      setMoveError(((await res.json().catch(() => ({}))) as { error?: string }).error ?? "Gagal memindahkan chat");
+    const err = await moveChat(id, next);
+    if (err) {
+      setMoveError(err);
       return;
     }
     setProjectId(next);
@@ -200,7 +196,16 @@ export function Chat({
 
   return (
     <div className="app">
-      <Sidebar chats={chats} projects={projects} activeChatId={id} activeProjectId={projectId} />
+      <Sidebar
+        chats={chats}
+        projects={projects}
+        activeChatId={id}
+        activeProjectId={projectId}
+        onMoved={(chatId, next) => {
+          if (chatId === id) setProjectId(next);
+          void refreshChats();
+        }}
+      />
       <main className="main">
         <div className="chat-head">
           {project ? (
@@ -209,7 +214,13 @@ export function Chat({
             <span className="muted">Tanpa proyek</span>
           )}
           {projects.length > 0 && (
+            <label className="move-label" htmlFor="chat-project">
+              Proyek:
+            </label>
+          )}
+          {projects.length > 0 && (
             <select
+              id="chat-project"
               aria-label="Proyek"
               value={projectId ?? ""}
               onChange={(e) => void moveTo(e.target.value || null)}

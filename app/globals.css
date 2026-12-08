@@ -77,3 +77,20 @@ button.danger { color: var(--danger); }
 .chat-list a { text-decoration: none; }
 .upload { display: inline-block; margin-top: 10px; color: var(--accent); cursor: pointer; font-size: 14px; }
 .upload input { display: none; }
+.chat-item { position: relative; }
+.chat-item > a { padding-right: 28px; }
+.chat-item .more { position: absolute; right: 2px; top: 4px; padding: 0 6px; border: none; background: none; color: var(--muted);
+  opacity: 0; font-size: 16px; line-height: 1.4; }
+.chat-item:hover .more, .chat-item .more:focus { opacity: 1; }
+@media (hover: none) { .chat-item .more { opacity: 1; } }
+.chat-item .menu { position: absolute; right: 0; top: 30px; z-index: 10; background: var(--panel); border: 1px solid var(--border);
+  border-radius: 8px; padding: 6px; min-width: 200px; display: flex; flex-direction: column; gap: 2px; box-shadow: 0 6px 20px #0008; }
+.chat-item .menu button { text-align: left; border: none; background: none; padding: 6px 8px; border-radius: 6px; font-size: 14px; }
+.chat-item .menu button:hover:not(:disabled) { background: var(--bg); }
+.menu-title { color: var(--muted); font-size: 12px; padding: 2px 8px 4px; }
+.menu-empty { color: var(--muted); font-size: 13px; padding: 4px 8px; }
+.move-label { margin-left: auto; color: var(--muted); }
+.chat-head .move-label + select { margin-left: 0; }
+.add-chat { display: flex; gap: 8px; margin: 8px 0 10px; }
+.add-chat select { flex: 1; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 8px;
+  padding: 6px 8px; font: inherit; font-size: 14px; }

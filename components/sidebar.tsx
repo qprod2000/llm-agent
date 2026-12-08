@@ -22,19 +22,41 @@ export function useSidebarData() {
   return { chats, projects, refresh };
 }
 
+/** Pindahkan chat ke proyek (null = keluarkan). Mengembalikan pesan error atau null. */
+export async function moveChat(chatId: string, projectId: string | null): Promise<string | null> {
+  const res = await fetch(`/api/chats/${encodeURIComponent(chatId)}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ projectId }),
+  });
+  if (res.ok) return null;
+  return ((await res.json().catch(() => ({}))) as { error?: string }).error ?? "Gagal memindahkan chat";
+}
+
 export function Sidebar({
   chats,
   projects,
   activeChatId,
   activeProjectId,
+  onMoved,
 }: {
   chats: ChatListItem[];
   projects: ProjectListItem[];
   activeChatId?: string;
   activeProjectId?: string | null;
+  /** Dipanggil setelah chat dipindahkan lewat menu ⋯ (untuk refresh data). */
+  onMoved?: (chatId: string, projectId: string | null) => void;
 }) {
   const router = useRouter();
   const projectName = new Map(projects.map((p) => [p.id, p.name]));
+  const [menuFor, setMenuFor] = useState<string | null>(null);
+
+  async function move(chatId: string, projectId: string | null) {
+    setMenuFor(null);
+    const err = await moveChat(chatId, projectId);
+    if (err) return window.alert(err);
+    onMoved?.(chatId, projectId);
+  }
 
   async function newProject() {
     const name = window.prompt("Nama proyek baru:")?.trim();
@@ -70,10 +92,38 @@ export function Sidebar({
         <span>Chat</span>
       </div>
       {chats.map((c) => (
-        <Link key={c.id} href={`/chat/${c.id}`} className={c.id === activeChatId ? "active" : undefined}>
-          {c.title || "Tanpa judul"}
-          {c.projectId && projectName.has(c.projectId) && <span className="tag">{projectName.get(c.projectId)}</span>}
-        </Link>
+        <div key={c.id} className="chat-item">
+          <Link href={`/chat/${c.id}`} className={c.id === activeChatId ? "active" : undefined}>
+            {c.title || "Tanpa judul"}
+            {c.projectId && projectName.has(c.projectId) && <span className="tag">📁 {projectName.get(c.projectId)}</span>}
+          </Link>
+          <button
+            type="button"
+            className="more"
+            aria-label="Pindahkan ke proyek"
+            title="Pindahkan ke proyek"
+            onClick={() => setMenuFor(menuFor === c.id ? null : c.id)}
+          >
+            ⋯
+          </button>
+          {menuFor === c.id && (
+            <div className="menu">
+              <div className="menu-title">Pindahkan ke proyek</div>
+              {projects.length === 0 && <div className="menu-empty">Buat proyek dulu (Proyek → + Baru).</div>}
+              {projects.map((p) => (
+                <button key={p.id} type="button" disabled={p.id === c.projectId} onClick={() => void move(c.id, p.id)}>
+                  📁 {p.name}
+                  {p.id === c.projectId ? " ✓" : ""}
+                </button>
+              ))}
+              {c.projectId && (
+                <button type="button" onClick={() => void move(c.id, null)}>
+                  Keluarkan dari proyek
+                </button>
+              )}
+            </div>
+          )}
+        </div>
       ))}
     </aside>
   );

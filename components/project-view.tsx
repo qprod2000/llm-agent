@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Sidebar, useSidebarData } from "@/components/sidebar";
+import { moveChat, Sidebar, useSidebarData } from "@/components/sidebar";
 
 type Project = {
   id: string;
@@ -27,7 +27,7 @@ async function errorOf(res: Response, fallback: string) {
 export function ProjectView({
   project,
   initialFiles,
-  chats,
+  chats: initialChats,
   knowledgeMaxChars,
   memoryMaxChars,
 }: {
@@ -47,6 +47,26 @@ export function ProjectView({
   const [files, setFiles] = useState(initialFiles);
   const [status, setStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [chats, setChats] = useState(initialChats);
+  const [pick, setPick] = useState("");
+  const candidates = side.chats.filter((c) => c.projectId !== project.id);
+
+  async function addChat(chatId: string) {
+    if (!chatId) return;
+    const err = await moveChat(chatId, project.id);
+    if (err) return setStatus(err);
+    const c = side.chats.find((x) => x.id === chatId);
+    setChats((prev) => [{ id: chatId, title: c?.title ?? null, updatedAt: new Date().toISOString() }, ...prev]);
+    setPick("");
+    void side.refresh();
+  }
+
+  async function removeChat(chatId: string) {
+    const err = await moveChat(chatId, null);
+    if (err) return setStatus(err);
+    setChats((prev) => prev.filter((c) => c.id !== chatId));
+    void side.refresh();
+  }
 
   const used = files.reduce((a, f) => a + f.chars, 0);
   const dirty =
@@ -105,7 +125,20 @@ export function ProjectView({
 
   return (
     <div className="app">
-      <Sidebar chats={side.chats} projects={side.projects} activeProjectId={project.id} />
+      <Sidebar
+        chats={side.chats}
+        projects={side.projects}
+        activeProjectId={project.id}
+        onMoved={(chatId, next) => {
+          if (next === project.id) {
+            const c = side.chats.find((x) => x.id === chatId);
+            setChats((prev) => [{ id: chatId, title: c?.title ?? null, updatedAt: new Date().toISOString() }, ...prev.filter((x) => x.id !== chatId)]);
+          } else {
+            setChats((prev) => prev.filter((x) => x.id !== chatId));
+          }
+          void side.refresh();
+        }}
+      />
       <main className="main project">
         <div className="project-body">
           <div className="project-title">
@@ -195,12 +228,28 @@ export function ProjectView({
 
           <section>
             <h3>Chat di proyek ini ({chats.length})</h3>
-            {chats.length === 0 && <p className="hint">Belum ada chat. Mulai dengan tombol di atas, atau pindahkan chat lama lewat pemilih proyek di halaman chat.</p>}
+            <div className="add-chat">
+              <select value={pick} onChange={(e) => setPick(e.target.value)} aria-label="Pilih chat yang sudah ada">
+                <option value="">Tambahkan chat yang sudah ada…</option>
+                {candidates.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.title || "Tanpa judul"}
+                  </option>
+                ))}
+              </select>
+              <button type="button" onClick={() => void addChat(pick)} disabled={!pick}>
+                Tambahkan
+              </button>
+            </div>
+            {chats.length === 0 && <p className="hint">Belum ada chat di proyek ini.</p>}
             <ul className="chat-list">
               {chats.map((c) => (
                 <li key={c.id}>
                   <Link href={`/chat/${c.id}`}>{c.title || "Tanpa judul"}</Link>
                   <span className="hint">{new Date(c.updatedAt).toLocaleString("id-ID")}</span>
+                  <button type="button" onClick={() => void removeChat(c.id)} title="Keluarkan dari proyek (chat tidak dihapus)">
+                    Keluarkan
+                  </button>
                 </li>
               ))}
             </ul>
