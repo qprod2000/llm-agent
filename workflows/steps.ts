@@ -96,7 +96,7 @@ export async function finishTurnStep(args: {
       finishedAt: new Date(),
     })
     .where(and(eq(runs.id, args.runId), eq(runs.status, "running")))
-    .returning({ startedAt: runs.startedAt });
+    .returning({ startedAt: runs.startedAt, userId: runs.userId });
 
   // Satu baris log per run, hanya saat status benar-benar berubah (retry step
   // tidak mencetak dua kali). Tanpa isi pesan atau output tool.
@@ -105,6 +105,7 @@ export async function finishTurnStep(args: {
       event: "chat_run",
       runId: args.runId,
       chatId: args.chatId,
+      userId: updated[0].userId,
       status: args.status,
       mode: args.mode ?? null,
       model: args.modelServed ?? null,
