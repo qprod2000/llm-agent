@@ -97,3 +97,11 @@ body { overflow: hidden; }
 .add-chat { display: flex; gap: 8px; margin: 8px 0 10px; }
 .add-chat select { flex: 1; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 8px;
   padding: 6px 8px; font: inherit; font-size: 14px; }
+
+/* Proyek di sidebar: ▸/▾ membuka daftar chat di dalamnya. */
+.project-row { display: flex; align-items: center; }
+.project-row > a { flex: 1; min-width: 0; }
+.project-row .caret { background: none; border: 0; color: var(--muted); cursor: pointer; width: 18px; padding: 0; font-size: 12px; }
+.project-row .caret:hover { color: var(--text); }
+.chat-item.nested > a { padding-left: 28px; font-size: 14px; }
+.side-empty.nested { padding-left: 28px; }

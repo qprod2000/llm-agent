@@ -33,6 +33,8 @@ export async function moveChat(chatId: string, projectId: string | null): Promis
   return ((await res.json().catch(() => ({}))) as { error?: string }).error ?? "Gagal memindahkan chat";
 }
 
+const EXPANDED_KEY = "sidebar-expanded-projects";
+
 export function Sidebar({
   chats,
   projects,
@@ -50,6 +52,21 @@ export function Sidebar({
   const router = useRouter();
   const projectName = new Map(projects.map((p) => [p.id, p.name]));
   const [menuFor, setMenuFor] = useState<string | null>(null);
+  // Proyek yang daftar chatnya sedang dibuka di sidebar. Disimpan per tab
+  // supaya tetap terbuka saat pindah halaman (sidebar dirender ulang).
+  const [expanded, setExpanded] = useState<string[]>([]);
+  useEffect(() => {
+    try {
+      setExpanded(JSON.parse(sessionStorage.getItem(EXPANDED_KEY) ?? "[]") as string[]);
+    } catch {}
+  }, []);
+  function setOpen(projectId: string, open: boolean) {
+    setExpanded((prev) => {
+      const next = open ? [...new Set([...prev, projectId])] : prev.filter((x) => x !== projectId);
+      sessionStorage.setItem(EXPANDED_KEY, JSON.stringify(next));
+      return next;
+    });
+  }
 
   async function move(chatId: string, projectId: string | null) {
     setMenuFor(null);
@@ -74,9 +91,9 @@ export function Sidebar({
   // Chat yang sudah masuk proyek tidak diulang di daftar Chat.
   const looseChats = chats.filter((c) => !c.projectId || !projectName.has(c.projectId));
 
-  function renderChat(c: ChatListItem) {
+  function renderChat(c: ChatListItem, nested = false) {
     return (
-      <div key={c.id} className="chat-item">
+      <div key={c.id} className={nested ? "chat-item nested" : "chat-item"}>
         <Link href={`/chat/${c.id}`} className={c.id === activeChatId ? "active" : undefined}>
           {c.title || "Tanpa judul"}
         </Link>
@@ -121,12 +138,38 @@ export function Sidebar({
         </button>
       </div>
       {projects.length === 0 && <div className="side-empty">Belum ada proyek.</div>}
-      {projects.map((p) => (
-        // Chat di dalam proyek tidak dibuka di sidebar; daftarnya ada di halaman proyek.
-        <Link key={p.id} href={`/project/${p.id}`} className={p.id === activeProjectId ? "active" : undefined}>
-          📁 {p.name} <span className="count">{p.chatCount}</span>
-        </Link>
-      ))}
+      {projects.map((p) => {
+        const open = expanded.includes(p.id);
+        return (
+          <div key={p.id}>
+            <div className="project-row">
+              <button
+                type="button"
+                className="caret"
+                aria-label={open ? "Tutup daftar chat" : "Buka daftar chat"}
+                aria-expanded={open}
+                onClick={() => setOpen(p.id, !open)}
+              >
+                {open ? "▾" : "▸"}
+              </button>
+              {/* Klik proyek: buka halamannya sekaligus daftar chatnya. Klik lagi di halaman itu: tutup. */}
+              <Link
+                href={`/project/${p.id}`}
+                className={p.id === activeProjectId ? "active" : undefined}
+                onClick={() => setOpen(p.id, !(open && p.id === activeProjectId && !activeChatId))}
+              >
+                📁 {p.name} <span className="count">{p.chatCount}</span>
+              </Link>
+            </div>
+            {open &&
+              (chats.some((c) => c.projectId === p.id) ? (
+                chats.filter((c) => c.projectId === p.id).map((c) => renderChat(c, true))
+              ) : (
+                <div className="side-empty nested">Belum ada chat.</div>
+              ))}
+          </div>
+        );
+      })}
 
       <div className="side-head">
         <span>Chat</span>
