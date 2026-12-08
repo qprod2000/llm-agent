@@ -2,10 +2,12 @@ import { type ModelCallStreamPart, WorkflowAgent } from "@ai-sdk/workflow";
 import { convertToModelMessages, isStepCount, isToolUIPart, jsonSchema, type ToolSet } from "ai";
 import { getWritable } from "workflow";
 import { buildAssistantMessage } from "@/lib/assistant-message";
+import { BEST_CANDIDATE_NOTE, buildJudgeInput } from "@/lib/best";
 import type { AppUIMessage } from "@/lib/chats";
 import { IMAGE_TOOL } from "@/lib/tools/image-def";
 import { OpenRouterWorkflowModel } from "@/lib/workflow-model";
 import {
+  bestCandidatesStep,
   callMcpToolStep,
   finishTurnStep,
   generateImageStep,
@@ -30,6 +32,11 @@ export type ChatTurnInput = {
   /** Chat di dalam proyek: memori proyek diperbarui setelah jawaban selesai. */
   projectId?: string | null;
   projectMemoryMaxChars?: number;
+  /**
+   * Mode "Jawaban terbaik": model calon menjawab dulu (systemPrompt), lalu
+   * juri (models) menulis jawaban akhir dengan judgeSystemPrompt.
+   */
+  best?: { candidates: string[]; judgeSystemPrompt: string; timeoutMs: number };
 };
 
 /**
@@ -72,9 +79,32 @@ export async function chatTurn(input: ChatTurnInput) {
     };
   }
 
+  const zeroUsage = { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
+  const plainHistory = input.toolsEnabled ? input.history : withoutToolParts(input.history);
+
+  // Mode "best": kumpulkan calon jawaban dulu. Jika semua calon gagal, juri
+  // menjawab langsung dari riwayat seperti chat biasa.
+  let bestUsage = zeroUsage;
+  let bestCount = 0;
+  let judgeMessages: Array<{ role: "user"; content: string }> | null = null;
+  if (input.best) {
+    const cand = await bestCandidatesStep({
+      runId,
+      candidates: input.best.candidates,
+      system: `${input.systemPrompt}\n\n${BEST_CANDIDATE_NOTE}`,
+      messages: await convertToModelMessages(plainHistory, { ignoreIncompleteToolCalls: true }),
+      timeoutMs: input.best.timeoutMs,
+    });
+    bestUsage = cand.usage;
+    bestCount = cand.results.length;
+    if (bestCount > 0) {
+      judgeMessages = [{ role: "user", content: buildJudgeInput(plainHistory, cand.results) }];
+    }
+  }
+
   const agent = new WorkflowAgent({
     model: new OpenRouterWorkflowModel(input.models),
-    instructions: input.systemPrompt,
+    instructions: judgeMessages && input.best ? input.best.judgeSystemPrompt : input.systemPrompt,
     tools,
     stopWhen: isStepCount(input.maxSteps),
     // Mengulang request ke model yang sama untuk error sementara. Fallback ke
@@ -82,13 +112,10 @@ export async function chatTurn(input: ChatTurnInput) {
     maxRetries: 1,
   });
 
-  const zeroUsage = { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
   let result: Awaited<ReturnType<typeof agent.stream>>;
   try {
     result = await agent.stream({
-      messages: await convertToModelMessages(input.toolsEnabled ? input.history : withoutToolParts(input.history), {
-        ignoreIncompleteToolCalls: true,
-      }),
+      messages: judgeMessages ?? (await convertToModelMessages(plainHistory, { ignoreIncompleteToolCalls: true })),
       writable: getWritable<ModelCallStreamPart>(),
       onStepEnd: async (step) => {
         await recordStepStep({ runId, steps: step.stepNumber + 1, modelServed: step.response.modelId });
@@ -102,7 +129,7 @@ export async function chatTurn(input: ChatTurnInput) {
       status: "failed",
       error: e instanceof Error ? e.message : String(e),
       steps: 0,
-      usage: zeroUsage,
+      usage: bestUsage,
       mode: input.mode,
     });
     throw e;
@@ -110,17 +137,18 @@ export async function chatTurn(input: ChatTurnInput) {
 
   const modelServed = result.steps.at(-1)?.response.modelId;
   const usage = {
-    inputTokens: result.totalUsage.inputTokens ?? 0,
-    outputTokens: result.totalUsage.outputTokens ?? 0,
-    totalTokens: result.totalUsage.totalTokens ?? 0,
+    inputTokens: (result.totalUsage.inputTokens ?? 0) + bestUsage.inputTokens,
+    outputTokens: (result.totalUsage.outputTokens ?? 0) + bestUsage.outputTokens,
+    totalTokens: (result.totalUsage.totalTokens ?? 0) + bestUsage.totalTokens,
   };
+  const shownModel = input.best && modelServed ? `${modelServed} · terbaik dari ${bestCount} model` : modelServed;
   const status = result.error ? "failed" : "done";
 
   await finishTurnStep({
     runId,
     chatId,
     // ID deterministik dari runId: penyimpanan ulang (retry) menjadi upsert.
-    message: buildAssistantMessage(`asst-${runId}`, result.steps, { model: modelServed, totalTokens: usage.totalTokens }),
+    message: buildAssistantMessage(`asst-${runId}`, result.steps, { model: shownModel, totalTokens: usage.totalTokens }),
     status,
     error: result.error ? String(result.error) : undefined,
     modelServed,

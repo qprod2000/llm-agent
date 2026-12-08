@@ -2,7 +2,7 @@
 // Setiap step dicatat di event log workflow dan diulang otomatis jika gagal
 // (default 3 kali). Input dan output step harus bisa diserialisasi.
 
-import { generateText } from "ai";
+import { generateText, type ModelMessage, streamText } from "ai";
 import { and, eq, sql } from "drizzle-orm";
 import { FatalError } from "workflow";
 import { type AppUIMessage, upsertAssistantMessage } from "@/lib/chats";
@@ -194,3 +194,73 @@ export async function updateProjectMemoryStep(args: {
     console.warn(`[project_memory] gagal untuk run ${args.runId}: ${(e instanceof Error ? e.message : String(e)).slice(0, 300)}`);
   }
 }
+
+export type BestCandidate = { model: string; text: string; truncated: boolean };
+
+/**
+ * Mode "Jawaban terbaik": setiap model calon menjawab paralel (tanpa tool,
+ * tanpa mode berpikir, jawaban padat). Calon yang melewati batas waktu tetap
+ * dipakai jika teksnya sudah cukup panjang (ditandai terpotong). Calon yang
+ * gagal dilewati. Token semua calon dikembalikan agar ikut kuota run.
+ */
+export async function bestCandidatesStep(args: {
+  runId: string;
+  candidates: string[];
+  system: string;
+  messages: ModelMessage[];
+  timeoutMs: number;
+}): Promise<{ results: BestCandidate[]; usage: { inputTokens: number; outputTokens: number; totalTokens: number } }> {
+  "use step";
+  const usage = { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
+  const started = Date.now();
+  const settled = await Promise.all(
+    args.candidates.map(async (model): Promise<BestCandidate | null> => {
+      const abort = new AbortController();
+      const timer = setTimeout(() => abort.abort(), args.timeoutMs);
+      let text = "";
+      try {
+        const res = streamText({
+          model: new OpenRouterWorkflowModel([model]),
+          system: args.system,
+          messages: args.messages,
+          maxOutputTokens: 1500,
+          maxRetries: 0,
+          abortSignal: abort.signal,
+          providerOptions: {
+            venice: { venice_parameters: { disable_thinking: true } },
+            openrouter: { reasoning: { enabled: false } },
+          },
+          onError: () => {},
+        });
+        for await (const delta of res.textStream) text += delta;
+        if (abort.signal.aborted) throw new Error("timeout");
+        const u = await res.totalUsage;
+        usage.inputTokens += u.inputTokens ?? 0;
+        usage.outputTokens += u.outputTokens ?? 0;
+        usage.totalTokens += u.totalTokens ?? (u.inputTokens ?? 0) + (u.outputTokens ?? 0);
+        text = text.trim();
+        return text ? { model, text, truncated: false } : null;
+      } catch (e) {
+        text = text.trim();
+        if (abort.signal.aborted && text.length >= BEST_MIN_PARTIAL_CHARS) {
+          // Perkiraan kasar token output untuk calon yang dihentikan.
+          const est = Math.ceil(text.length / 4);
+          usage.outputTokens += est;
+          usage.totalTokens += est;
+          return { model, text, truncated: true };
+        }
+        console.warn(`[best_candidate] ${model} gagal: ${(e instanceof Error ? e.message : String(e)).slice(0, 200)}`);
+        return null;
+      } finally {
+        clearTimeout(timer);
+      }
+    }),
+  );
+  const results = settled.filter((r): r is BestCandidate => r !== null);
+  console.log(
+    `[best_candidates] ${JSON.stringify({ runId: args.runId, asked: args.candidates.length, ok: results.filter((r) => !r.truncated).length, truncated: results.filter((r) => r.truncated).length, durationMs: Date.now() - started, ...usage })}`,
+  );
+  return { results, usage };
+}
+
+const BEST_MIN_PARTIAL_CHARS = 200;

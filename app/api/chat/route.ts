@@ -12,6 +12,7 @@ import {
 } from "@/lib/chats";
 import { db, schema } from "@/lib/db";
 import { env } from "@/lib/env";
+import { BEST_JUDGE_PROMPT } from "@/lib/best";
 import { checkLimits, expireStaleRuns } from "@/lib/limits";
 import { getProject, projectContext } from "@/lib/projects";
 import { availableModes, CHAT_MODES, type ChatMode, isChatMode, modeConfig } from "@/lib/modes";
@@ -96,6 +97,13 @@ export async function POST(req: Request) {
   }
   const context = projectId ? await projectContext(projectId) : "";
   const systemPrompt = context ? `${cfg.systemPrompt}\n\n${context}` : cfg.systemPrompt;
+  const best = cfg.best
+    ? {
+        candidates: cfg.best.candidates,
+        judgeSystemPrompt: context ? `${BEST_JUDGE_PROMPT}\n\n${context}` : BEST_JUDGE_PROMPT,
+        timeoutMs: env.bestCandidateTimeoutMs,
+      }
+    : undefined;
 
   await expireStaleRuns(chatId);
 
@@ -159,6 +167,7 @@ export async function POST(req: Request) {
         imageEnabled: cfg.tools && imageToolEnabled(),
         projectId,
         projectMemoryMaxChars: env.projectMemoryMaxChars,
+        best,
       },
     ]);
   } catch (e) {
@@ -171,7 +180,8 @@ export async function POST(req: Request) {
   await db().update(runs).set({ workflowRunId: run.runId }).where(eq(runs.id, runId));
 
   return createUIMessageStreamResponse({
-    stream: uiStreamFromRun(run),
+    // Jumlah calon baru diketahui di workflow; label lengkap tersimpan di DB.
+    stream: uiStreamFromRun(run, 0, best ? " · jawaban terbaik" : ""),
     headers: { "x-workflow-run-id": run.runId },
   });
 }

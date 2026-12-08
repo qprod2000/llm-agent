@@ -6,5 +6,6 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "Storyboard" };
 
 export default function StoryPage() {
-  return <StoryApp modes={availableModes()} />;
+  // Storyboard memakai satu model per permintaan: mode "best" tidak dipakai di sini.
+  return <StoryApp modes={availableModes().filter((m) => m !== "best")} />;
 }

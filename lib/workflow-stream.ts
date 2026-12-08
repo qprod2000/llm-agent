@@ -19,7 +19,7 @@ function friendlyError(error: unknown): string {
  * Model yang benar-benar menjawab (bisa model fallback) diambil dari part
  * `model-call-response-metadata` lalu ditempel sebagai metadata pada chunk `finish`.
  */
-export function uiStreamFromRun(run: Run<unknown>, uiStartIndex = 0): ReadableStream<UIMessageChunk> {
+export function uiStreamFromRun(run: Run<unknown>, uiStartIndex = 0, modelSuffix = ""): ReadableStream<UIMessageChunk> {
   let model: string | undefined;
 
   const captureModel = new TransformStream<ModelCallStreamPart, ModelCallStreamPart>({
@@ -32,7 +32,7 @@ export function uiStreamFromRun(run: Run<unknown>, uiStartIndex = 0): ReadableSt
   const addMetadata = new TransformStream<UIMessageChunk, UIMessageChunk>({
     transform(chunk, controller) {
       if (chunk.type === "finish" && model) {
-        controller.enqueue({ ...chunk, messageMetadata: { ...(chunk.messageMetadata as object), model } });
+        controller.enqueue({ ...chunk, messageMetadata: { ...(chunk.messageMetadata as object), model: model + modelSuffix } });
       } else {
         controller.enqueue(chunk);
       }
