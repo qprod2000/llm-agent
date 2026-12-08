@@ -71,6 +71,45 @@ export function Sidebar({
     router.push(`/project/${project.id}`);
   }
 
+  // Chat yang sudah masuk proyek tidak diulang di daftar Chat.
+  const looseChats = chats.filter((c) => !c.projectId || !projectName.has(c.projectId));
+
+  function renderChat(c: ChatListItem, nested: boolean) {
+    return (
+      <div key={c.id} className={nested ? "chat-item nested" : "chat-item"}>
+        <Link href={`/chat/${c.id}`} className={c.id === activeChatId ? "active" : undefined}>
+          {c.title || "Tanpa judul"}
+        </Link>
+        <button
+          type="button"
+          className="more"
+          aria-label="Pindahkan ke proyek"
+          title="Pindahkan ke proyek"
+          onClick={() => setMenuFor(menuFor === c.id ? null : c.id)}
+        >
+          ⋯
+        </button>
+        {menuFor === c.id && (
+          <div className="menu">
+            <div className="menu-title">Pindahkan ke proyek</div>
+            {projects.length === 0 && <div className="menu-empty">Buat proyek dulu (Proyek → + Baru).</div>}
+            {projects.map((p) => (
+              <button key={p.id} type="button" disabled={p.id === c.projectId} onClick={() => void move(c.id, p.id)}>
+                📁 {p.name}
+                {p.id === c.projectId ? " ✓" : ""}
+              </button>
+            ))}
+            {c.projectId && (
+              <button type="button" onClick={() => void move(c.id, null)}>
+                Keluarkan dari proyek
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <aside className="sidebar">
       <a href="/">+ Chat baru</a>
@@ -83,48 +122,20 @@ export function Sidebar({
       </div>
       {projects.length === 0 && <div className="side-empty">Belum ada proyek.</div>}
       {projects.map((p) => (
-        <Link key={p.id} href={`/project/${p.id}`} className={p.id === activeProjectId && !activeChatId ? "active" : undefined}>
-          📁 {p.name} <span className="count">{p.chatCount}</span>
-        </Link>
+        <div key={p.id}>
+          <Link href={`/project/${p.id}`} className={p.id === activeProjectId && !activeChatId ? "active" : undefined}>
+            📁 {p.name} <span className="count">{p.chatCount}</span>
+          </Link>
+          {/* Chat proyek tampil di bawah proyek yang sedang dibuka. */}
+          {p.id === activeProjectId && chats.filter((c) => c.projectId === p.id).map((c) => renderChat(c, true))}
+        </div>
       ))}
 
       <div className="side-head">
         <span>Chat</span>
       </div>
-      {chats.map((c) => (
-        <div key={c.id} className="chat-item">
-          <Link href={`/chat/${c.id}`} className={c.id === activeChatId ? "active" : undefined}>
-            {c.title || "Tanpa judul"}
-            {c.projectId && projectName.has(c.projectId) && <span className="tag">📁 {projectName.get(c.projectId)}</span>}
-          </Link>
-          <button
-            type="button"
-            className="more"
-            aria-label="Pindahkan ke proyek"
-            title="Pindahkan ke proyek"
-            onClick={() => setMenuFor(menuFor === c.id ? null : c.id)}
-          >
-            ⋯
-          </button>
-          {menuFor === c.id && (
-            <div className="menu">
-              <div className="menu-title">Pindahkan ke proyek</div>
-              {projects.length === 0 && <div className="menu-empty">Buat proyek dulu (Proyek → + Baru).</div>}
-              {projects.map((p) => (
-                <button key={p.id} type="button" disabled={p.id === c.projectId} onClick={() => void move(c.id, p.id)}>
-                  📁 {p.name}
-                  {p.id === c.projectId ? " ✓" : ""}
-                </button>
-              ))}
-              {c.projectId && (
-                <button type="button" onClick={() => void move(c.id, null)}>
-                  Keluarkan dari proyek
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-      ))}
+      {looseChats.length === 0 && <div className="side-empty">Belum ada chat di luar proyek.</div>}
+      {looseChats.map((c) => renderChat(c, false))}
     </aside>
   );
 }

@@ -94,3 +94,4 @@ button.danger { color: var(--danger); }
 .add-chat { display: flex; gap: 8px; margin: 8px 0 10px; }
 .add-chat select { flex: 1; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 8px;
   padding: 6px 8px; font: inherit; font-size: 14px; }
+.chat-item.nested > a { padding-left: 26px; font-size: 14px; }
