@@ -9,7 +9,8 @@
     "typecheck": "tsc --noEmit",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
-    "models": "node scripts/free-tool-models.mjs"
+    "models": "node scripts/free-tool-models.mjs",
+    "venice:check": "tsx scripts/venice-check.mts"
   },
   "dependencies": {
     "@ai-sdk/mcp": "^2.0.110",
