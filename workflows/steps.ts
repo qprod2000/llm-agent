@@ -154,13 +154,19 @@ export async function updateProjectMemoryStep(args: {
       system: MEMORY_SYSTEM,
       prompt: [
         `Proyek: ${p.name}`,
-        `Panjang maksimum memori: sekitar ${args.maxChars} karakter.`,
+        `Panjang memori: usahakan di bawah ${Math.floor(args.maxChars * 0.8)} karakter (batas keras ${args.maxChars}). Jika terlalu panjang, ringkas atau buang poin yang paling tidak penting; jangan memotong di tengah.`,
         `<memori_lama>\n${p.memory.trim() || "(kosong)"}\n</memori_lama>`,
         `<percakapan_terbaru>\nUser: ${clip(args.userText, 6000)}\n\nAsisten: ${clip(args.assistantText, 12000)}\n</percakapan_terbaru>`,
       ].join("\n\n"),
       maxRetries: 1,
     });
-    const memory = res.text.trim().slice(0, args.maxChars);
+    // Bila tetap melebihi batas, potong di akhir baris terakhir yang muat,
+    // bukan di tengah kalimat.
+    let memory = res.text.trim();
+    if (memory.length > args.maxChars) {
+      const cut = memory.lastIndexOf("\n", args.maxChars);
+      memory = memory.slice(0, cut > args.maxChars / 2 ? cut : args.maxChars).trimEnd();
+    }
     if (memory) {
       await db().update(projects).set({ memory, memoryUpdatedAt: new Date() }).where(eq(projects.id, args.projectId));
     }

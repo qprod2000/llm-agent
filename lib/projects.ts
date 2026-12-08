@@ -129,6 +129,9 @@ export async function projectContext(projectId: string): Promise<string> {
     }
     parts.push(`## Pengetahuan proyek\nDokumen yang diunggah user untuk proyek ini:\n${docs.join("\n")}`);
   }
+  console.log(
+    `[project_context] ${JSON.stringify({ projectId, instructionsChars: p.instructions.trim().length, memoryChars: p.memory.trim().length, files: files.length })}`,
+  );
   return parts.join("\n\n");
 }
 
