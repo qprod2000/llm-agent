@@ -19,6 +19,8 @@ export const chats = pgTable(
     id: text("id").primaryKey(),
     userId: text("user_id").notNull(),
     title: text("title"),
+    // Mode terakhir yang dipakai di chat ini (lib/modes.ts).
+    mode: text("mode").notNull().default("agent"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -62,6 +64,7 @@ export const runs = pgTable(
     status: text("status", { enum: ["running", "done", "failed", "aborted"] })
       .notNull()
       .default("running"),
+    mode: text("mode").notNull().default("agent"),
     modelRequested: text("model_requested").notNull(),
     // Model yang benar-benar menjawab (bisa model fallback).
     modelServed: text("model_served"),

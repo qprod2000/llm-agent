@@ -13,6 +13,7 @@ import {
 import { db, schema } from "@/lib/db";
 import { env } from "@/lib/env";
 import { checkLimits, expireStaleRuns } from "@/lib/limits";
+import { availableModes, CHAT_MODES, type ChatMode, isChatMode, modeConfig } from "@/lib/modes";
 import { uidFromRequest } from "@/lib/session";
 import { imageToolEnabled } from "@/lib/tools/image";
 import { uiStreamFromRun } from "@/lib/workflow-stream";
@@ -23,7 +24,7 @@ import { chatTurn } from "@/workflows/chat-turn";
 // lewat /api/chat/[id]/stream.
 export const maxDuration = 300;
 
-const { runs } = schema;
+const { runs, chats } = schema;
 
 // Client hanya mengirim pesan TERAKHIR. Riwayat dimuat dari DB, yang menjadi
 // sumber kebenaran (client tidak bisa menyisipkan riwayat palsu).
@@ -32,6 +33,7 @@ const bodySchema = z.object({
   trigger: z.enum(["submit-message", "regenerate-message"]),
   messageId: z.string().max(128).optional(),
   message: z.unknown().optional(),
+  mode: z.enum(CHAT_MODES).optional(),
 });
 
 class Conflict extends Error {}
@@ -57,8 +59,9 @@ export async function POST(req: Request) {
   if (!parsed.success) return json(400, "Body tidak valid");
   const { id: chatId, trigger } = parsed.data;
 
-  const [primary] = env.models;
-  if (!primary) return json(500, "LLM_MODELS belum diisi");
+  const modes = availableModes();
+  if (modes.length === 0) return json(500, "LLM_MODELS belum diisi");
+  if (parsed.data.mode && !modes.includes(parsed.data.mode)) return json(400, "Mode ini tidak tersedia");
 
   const limit = await checkLimits(userId);
   if (!limit.ok) return json(limit.status, limit.reason, { "Retry-After": String(limit.retryAfter) });
@@ -76,6 +79,13 @@ export async function POST(req: Request) {
   const chat = await getOrCreateChat(chatId, userId, userMessage ? titleFrom(userMessage) : "Chat baru");
   if (!chat) return json(404, "Chat tidak ditemukan");
 
+  // Mode: pilihan di request, lalu mode terakhir chat, lalu mode pertama yang
+  // tersedia. Mode chat yang sudah tidak tersedia (env dikosongkan) diabaikan.
+  const stored: ChatMode | undefined = isChatMode(chat.mode) && modes.includes(chat.mode) ? chat.mode : undefined;
+  const cfg = modeConfig(parsed.data.mode ?? stored ?? modes[0]);
+  const primary = cfg.models[0];
+  if (cfg.mode !== chat.mode) await db().update(chats).set({ mode: cfg.mode }).where(eq(chats.id, chatId));
+
   await expireStaleRuns(chatId);
 
   // --- Run + pesan user dalam SATU transaksi -------------------------------
@@ -88,7 +98,7 @@ export async function POST(req: Request) {
     ({ runId, history } = await db().transaction(async (tx) => {
       const [run] = await tx
         .insert(runs)
-        .values({ chatId, userId, triggerMessageId: userMessage?.id ?? "-", modelRequested: primary })
+        .values({ chatId, userId, triggerMessageId: userMessage?.id ?? "-", mode: cfg.mode, modelRequested: primary })
         .returning({ id: runs.id });
 
       if (userMessage) await saveUserMessage(chatId, userMessage, tx);
@@ -130,10 +140,12 @@ export async function POST(req: Request) {
         chatId,
         userId,
         history,
-        models: env.models,
+        mode: cfg.mode,
+        models: cfg.models,
         maxSteps: env.maxSteps,
-        systemPrompt: env.systemPrompt,
-        imageEnabled: imageToolEnabled(),
+        systemPrompt: cfg.systemPrompt,
+        toolsEnabled: cfg.tools,
+        imageEnabled: cfg.tools && imageToolEnabled(),
       },
     ]);
   } catch (e) {

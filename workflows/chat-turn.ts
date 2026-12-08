@@ -1,5 +1,5 @@
 import { type ModelCallStreamPart, WorkflowAgent } from "@ai-sdk/workflow";
-import { convertToModelMessages, isStepCount, jsonSchema, type ToolSet } from "ai";
+import { convertToModelMessages, isStepCount, isToolUIPart, jsonSchema, type ToolSet } from "ai";
 import { getWritable } from "workflow";
 import { buildAssistantMessage } from "@/lib/assistant-message";
 import type { AppUIMessage } from "@/lib/chats";
@@ -18,9 +18,13 @@ export type ChatTurnInput = {
   chatId: string;
   userId: string;
   history: AppUIMessage[];
+  /** Hanya untuk log; perilakunya ditentukan toolsEnabled dan models. */
+  mode: string;
   models: string[];
   maxSteps: number;
   systemPrompt: string;
+  /** false untuk model tanpa tool calling: tidak ada tool yang dikirim. */
+  toolsEnabled: boolean;
   imageEnabled: boolean;
 };
 
@@ -44,7 +48,7 @@ export async function chatTurn(input: ChatTurnInput) {
 
   // Daftar tool MCP diambil di step (I/O). Hasilnya tercatat, jadi saat
   // replay daftar tool yang sama dipakai lagi.
-  const defs = await listMcpToolsStep();
+  const defs = input.toolsEnabled ? await listMcpToolsStep() : [];
 
   const tools: ToolSet = {};
   for (const d of defs) {
@@ -78,7 +82,9 @@ export async function chatTurn(input: ChatTurnInput) {
   let result: Awaited<ReturnType<typeof agent.stream>>;
   try {
     result = await agent.stream({
-      messages: await convertToModelMessages(input.history, { ignoreIncompleteToolCalls: true }),
+      messages: await convertToModelMessages(input.toolsEnabled ? input.history : withoutToolParts(input.history), {
+        ignoreIncompleteToolCalls: true,
+      }),
       writable: getWritable<ModelCallStreamPart>(),
       onStepEnd: async (step) => {
         await recordStepStep({ runId, steps: step.stepNumber + 1, modelServed: step.response.modelId });
@@ -93,6 +99,7 @@ export async function chatTurn(input: ChatTurnInput) {
       error: e instanceof Error ? e.message : String(e),
       steps: 0,
       usage: zeroUsage,
+      mode: input.mode,
     });
     throw e;
   }
@@ -115,8 +122,20 @@ export async function chatTurn(input: ChatTurnInput) {
     modelServed,
     steps: result.steps.length,
     usage,
+    mode: input.mode,
     toolCalls: result.steps.flatMap((s) => s.toolCalls.map((c) => c.toolName)),
   });
 
   return { status, steps: result.steps.length };
+}
+
+/**
+ * Riwayat untuk model tanpa tool calling: jejak tool dari giliran sebelumnya
+ * (mis. chat yang tadinya mode agent) dibuang, karena pesan tool-call tanpa
+ * definisi tool ditolak sebagian provider. Teks jawabannya tetap ada.
+ */
+function withoutToolParts(history: AppUIMessage[]): AppUIMessage[] {
+  return history
+    .map((m) => ({ ...m, parts: m.parts.filter((p) => !isToolUIPart(p)) }))
+    .filter((m) => m.parts.some((p) => p.type === "text"));
 }

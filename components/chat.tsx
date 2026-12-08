@@ -11,6 +11,13 @@ import type { AppUIMessage } from "@/lib/chats";
 
 type ChatListItem = { id: string; title: string | null };
 
+// Sama dengan CHAT_MODES di lib/modes.ts (modul itu server-only).
+type ChatMode = "agent" | "uncensored";
+const MODE_LABEL: Record<ChatMode, string> = {
+  agent: "Agent (pakai tool)",
+  uncensored: "Uncensored (tanpa tool)",
+};
+
 function errorFromResponse(message: string): string {
   // Error dari route (4xx) berbentuk JSON { error }. WorkflowChatTransport
   // membungkusnya menjadi "Failed to fetch chat: <status> <body>".
@@ -84,13 +91,22 @@ export function Chat({
   id,
   initialMessages,
   resume,
+  modes,
+  initialMode,
 }: {
   id: string;
   initialMessages: AppUIMessage[];
   /** true jika server mendapati run yang masih berjalan untuk chat ini. */
   resume: boolean;
+  /** Mode yang tersedia di server. Pemilih hanya tampil jika lebih dari satu. */
+  modes: ChatMode[];
+  initialMode: ChatMode;
 }) {
   const [input, setInput] = useState("");
+  const [mode, setMode] = useState<ChatMode>(initialMode);
+  // Transport dibuat sekali (useMemo); mode dibaca lewat ref saat request.
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
   const [chats, setChats] = useState<ChatListItem[]>([]);
   const bottomRef = useRef<HTMLDivElement>(null);
 
@@ -118,7 +134,13 @@ export function Chat({
         prepareSendMessagesRequest: ({ id, messages, trigger, messageId }) => {
           const last = messages.at(-1);
           return {
-            body: { id, trigger, messageId, message: last?.role === "user" ? last : undefined },
+            body: {
+              id,
+              trigger,
+              messageId,
+              message: last?.role === "user" ? last : undefined,
+              mode: modeRef.current,
+            },
           };
         },
       }),
@@ -179,6 +201,21 @@ export function Chat({
           <div ref={bottomRef} />
         </div>
         <form className="composer" onSubmit={submit}>
+          {modes.length > 1 && (
+            <select
+              aria-label="Mode"
+              value={mode}
+              onChange={(e) => setMode(e.target.value as ChatMode)}
+              disabled={busy}
+              title="Mode Uncensored memakai model tanpa tool: tidak bisa mencari di web."
+            >
+              {modes.map((m) => (
+                <option key={m} value={m}>
+                  {MODE_LABEL[m]}
+                </option>
+              ))}
+            </select>
+          )}
           <textarea
             value={input}
             onChange={(e) => setInput(e.target.value)}

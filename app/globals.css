@@ -35,6 +35,8 @@ button:disabled { opacity: .5; cursor: default; }
 .tool img, .msg img { max-width: 100%; border-radius: 8px; display: block; margin-top: 8px; }
 .error { color: var(--danger); max-width: 760px; margin: 0 auto; width: 100%; }
 form.composer { border-top: 1px solid var(--border); padding: 12px 24px; display: flex; gap: 8px; max-width: 808px; width: 100%; margin: 0 auto; }
+form.composer select { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 8px;
+  padding: 0 8px; font: inherit; font-size: 13px; max-width: 190px; }
 form.composer textarea { flex: 1; resize: none; background: var(--panel); color: var(--text); border: 1px solid var(--border);
   border-radius: 8px; padding: 10px; font: inherit; min-height: 44px; max-height: 200px; }
 .empty { margin: auto; color: var(--muted); text-align: center; }

@@ -77,6 +77,7 @@ export async function finishTurnStep(args: {
   usage: { inputTokens: number; outputTokens: number; totalTokens: number };
   /** Nama tool yang dipanggil, berurutan (boleh berulang). Hanya untuk log. */
   toolCalls?: string[];
+  mode?: string;
 }) {
   "use step";
   if (args.message && args.message.parts.length > 0) {
@@ -105,6 +106,7 @@ export async function finishTurnStep(args: {
       runId: args.runId,
       chatId: args.chatId,
       status: args.status,
+      mode: args.mode ?? null,
       model: args.modelServed ?? null,
       steps: args.steps,
       tools: args.toolCalls ?? [],

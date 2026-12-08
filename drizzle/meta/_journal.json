@@ -15,6 +15,13 @@
       "when": 1796737440388,
       "tag": "0001_workflow",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796745801558,
+      "tag": "0002_chat_mode",
+      "breakpoints": true
     }
   ]
 }

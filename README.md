@@ -16,6 +16,7 @@ Chat agent dengan tool calling (Next.js 16 + AI SDK 7). Default-nya memakai mode
 | Run nyangkut | Sebelum run baru, status workflow run lama dicek: jika failed/cancelled/hilang, run ditandai `failed`; jika masih jalan tapi melewati `MAX_RUN_SECONDS` (default 900), workflow dibatalkan |
 | Biaya | `totalUsage` dicatat per run. Ada budget token harian per user dan global, serta rate limit per menit (`lib/limits.ts`) |
 | Tool via MCP | `@ai-sdk/mcp` (`lib/tools/mcp.ts`). Output tool dipotong (`TOOL_OUTPUT_MAX_CHARS`), gambar/biner dari MCP tidak masuk konteks |
+| Mode Uncensored (opsional) | Isi `LLM_MODELS_UNCENSORED` dengan model tanpa tool calling (mis. Venice Uncensored). Pemilih mode muncul di halaman chat; mode dipilih per chat dan dicatat di `runs.mode`. Di mode ini tidak ada tool yang dikirim (termasuk pencarian web), dan jejak tool di riwayat dibuang sebelum dikirim ke model (`lib/modes.ts`) |
 | Gambar (opsional) | Venice, disimpan ke Vercel Blob **privat**. Disajikan lewat `/api/files/...` yang memeriksa pemilik |
 
 ## Setup
@@ -45,6 +46,15 @@ MCP_SERVERS='[{"name":"web","url":"https://mcp.example.com/mcp","headers":{"Auth
 ```
 
 Nama tool di model menjadi `<name>_<tool>` (misal `web_search`). Pakai `allow` untuk membatasi tool yang dipakai. Jika satu server gagal, chat tetap jalan tanpa tool dari server itu.
+
+### Mode Uncensored
+
+```bash
+LLM_MODELS_UNCENSORED=cognitivecomputations/dolphin-mistral-24b-venice-edition
+# opsional: SYSTEM_PROMPT_UNCENSORED=...
+```
+
+Venice Uncensored tidak mendukung tool calling dan berbayar di OpenRouter, jadi akun OpenRouter perlu saldo. Model tanpa tool tidak bisa ditaruh di `LLM_MODELS`: request mode agent selalu membawa tool, sehingga model itu kemungkinan besar dilewati.
 
 ## Struktur
 

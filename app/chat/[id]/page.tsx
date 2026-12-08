@@ -4,6 +4,7 @@ import { Chat } from "@/components/chat";
 import { and, eq } from "drizzle-orm";
 import { getChat, loadMessages } from "@/lib/chats";
 import { db, schema } from "@/lib/db";
+import { availableModes, isChatMode } from "@/lib/modes";
 import { SESSION_COOKIE, verifyUid } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
@@ -29,5 +30,17 @@ export default async function ChatPage({ params }: { params: Promise<{ id: strin
         .limit(1)
     : [];
 
-  return <Chat key={id} id={id} initialMessages={messages} resume={active.length > 0} />;
+  const modes = availableModes();
+  const initialMode = chat && isChatMode(chat.mode) && modes.includes(chat.mode) ? chat.mode : (modes[0] ?? "agent");
+
+  return (
+    <Chat
+      key={id}
+      id={id}
+      initialMessages={messages}
+      resume={active.length > 0}
+      modes={modes}
+      initialMode={initialMode}
+    />
+  );
 }
