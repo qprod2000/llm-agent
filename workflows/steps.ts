@@ -159,6 +159,13 @@ export async function updateProjectMemoryStep(args: {
         `<percakapan_terbaru>\nUser: ${clip(args.userText, 6000)}\n\nAsisten: ${clip(args.assistantText, 12000)}\n</percakapan_terbaru>`,
       ].join("\n\n"),
       maxRetries: 1,
+      // Merangkum memori tidak perlu mode berpikir: tanpa ini model reasoning
+      // bisa menghabiskan ~10.000 token dan ~1 menit untuk memori ~4.000 karakter.
+      maxOutputTokens: 2500,
+      providerOptions: {
+        venice: { venice_parameters: { disable_thinking: true } },
+        openrouter: { reasoning: { enabled: false } },
+      },
     });
     // Bila tetap melebihi batas, potong di akhir baris terakhir yang muat,
     // bukan di tengah kalimat.

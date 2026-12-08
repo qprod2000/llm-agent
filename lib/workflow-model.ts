@@ -130,9 +130,13 @@ function veniceModel(id: string): LanguageModelV4 {
     baseURL: process.env.VENICE_BASE_URL || "https://api.venice.ai/api/v1",
     includeUsage: true,
     // Pakai system prompt app saja, tanpa system prompt bawaan Venice.
+    // venice_parameters dari providerOptions.venice (mis. disable_thinking) digabung.
     transformRequestBody: (body) => ({
       ...body,
-      venice_parameters: { include_venice_system_prompt: false },
+      venice_parameters: {
+        ...(body.venice_parameters as Record<string, unknown> | undefined),
+        include_venice_system_prompt: false,
+      },
     }),
   });
   return venice.chatModel(id);
