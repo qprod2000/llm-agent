@@ -56,6 +56,15 @@ LLM_MODELS_UNCENSORED=cognitivecomputations/dolphin-mistral-24b-venice-edition
 
 Venice Uncensored tidak mendukung tool calling dan berbayar di OpenRouter, jadi akun OpenRouter perlu saldo. Model tanpa tool tidak bisa ditaruh di `LLM_MODELS`: request mode agent selalu membawa tool, sehingga model itu kemungkinan besar dilewati.
 
+Model yang hanya ada di Venice (mis. DeepSeek V4.1 Flash Uncensored) bisa dipanggil langsung ke API Venice dengan awalan `venice:`:
+
+```bash
+VENICE_API_KEY=...   # venice.ai > Settings > API (berbayar, terpisah dari langganan web)
+LLM_MODELS_UNCENSORED=venice:deepseek-v4-1-flash-uncensored,cognitivecomputations/dolphin-mistral-24b-venice-edition
+```
+
+Model dicoba berurutan (`lib/workflow-model.ts`): jika request ke Venice gagal sebelum jawaban mulai mengalir (HTTP error, key kosong, ID salah), model berikutnya lewat OpenRouter dipakai dan baris `[model] kelompok 1/2 gagal` muncul di log. System prompt bawaan Venice dimatikan (`include_venice_system_prompt: false`), jadi yang dipakai `SYSTEM_PROMPT_UNCENSORED`.
+
 ## Struktur
 
 ```
