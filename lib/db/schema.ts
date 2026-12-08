@@ -12,6 +12,39 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 
+export const projects = pgTable(
+  "projects",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id").notNull(),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    // Selalu ikut di system prompt semua chat di proyek ini.
+    instructions: text("instructions").notNull().default(""),
+    // Diperbarui otomatis setelah setiap jawaban di chat proyek (bisa diedit user).
+    memory: text("memory").notNull().default(""),
+    memoryUpdatedAt: timestamp("memory_updated_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("projects_user_updated_idx").on(t.userId, t.updatedAt)],
+);
+
+// File pengetahuan proyek (teks). Isinya ikut di system prompt.
+export const projectFiles = pgTable(
+  "project_files",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    content: text("content").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("project_files_project_idx").on(t.projectId)],
+);
+
 export const chats = pgTable(
   "chats",
   {
@@ -21,10 +54,12 @@ export const chats = pgTable(
     title: text("title"),
     // Mode terakhir yang dipakai di chat ini (lib/modes.ts).
     mode: text("mode").notNull().default("agent"),
+    // Menghapus proyek tidak menghapus chat-nya; chat kembali tanpa proyek.
+    projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("chats_user_updated_idx").on(t.userId, t.updatedAt)],
+  (t) => [index("chats_user_updated_idx").on(t.userId, t.updatedAt), index("chats_project_idx").on(t.projectId)],
 );
 
 export const messages = pgTable(

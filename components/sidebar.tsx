@@ -1,0 +1,80 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
+
+export type ChatListItem = { id: string; title: string | null; projectId: string | null };
+export type ProjectListItem = { id: string; name: string; chatCount: number };
+
+/** Data sidebar (chat dan proyek milik user). refresh() dipanggil setelah ada perubahan. */
+export function useSidebarData() {
+  const [chats, setChats] = useState<ChatListItem[]>([]);
+  const [projects, setProjects] = useState<ProjectListItem[]>([]);
+  const refresh = useCallback(async () => {
+    const [c, p] = await Promise.all([fetch("/api/chats"), fetch("/api/projects")]);
+    if (c.ok) setChats(((await c.json()) as { chats: ChatListItem[] }).chats);
+    if (p.ok) setProjects(((await p.json()) as { projects: ProjectListItem[] }).projects);
+  }, []);
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+  return { chats, projects, refresh };
+}
+
+export function Sidebar({
+  chats,
+  projects,
+  activeChatId,
+  activeProjectId,
+}: {
+  chats: ChatListItem[];
+  projects: ProjectListItem[];
+  activeChatId?: string;
+  activeProjectId?: string | null;
+}) {
+  const router = useRouter();
+  const projectName = new Map(projects.map((p) => [p.id, p.name]));
+
+  async function newProject() {
+    const name = window.prompt("Nama proyek baru:")?.trim();
+    if (!name) return;
+    const res = await fetch("/api/projects", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+    if (!res.ok) return window.alert(((await res.json().catch(() => ({}))) as { error?: string }).error ?? "Gagal membuat proyek");
+    const { project } = (await res.json()) as { project: { id: string } };
+    router.push(`/project/${project.id}`);
+  }
+
+  return (
+    <aside className="sidebar">
+      <a href="/">+ Chat baru</a>
+
+      <div className="side-head">
+        <span>Proyek</span>
+        <button type="button" className="link" onClick={() => void newProject()} title="Buat proyek baru">
+          + Baru
+        </button>
+      </div>
+      {projects.length === 0 && <div className="side-empty">Belum ada proyek.</div>}
+      {projects.map((p) => (
+        <Link key={p.id} href={`/project/${p.id}`} className={p.id === activeProjectId && !activeChatId ? "active" : undefined}>
+          📁 {p.name} <span className="count">{p.chatCount}</span>
+        </Link>
+      ))}
+
+      <div className="side-head">
+        <span>Chat</span>
+      </div>
+      {chats.map((c) => (
+        <Link key={c.id} href={`/chat/${c.id}`} className={c.id === activeChatId ? "active" : undefined}>
+          {c.title || "Tanpa judul"}
+          {c.projectId && projectName.has(c.projectId) && <span className="tag">{projectName.get(c.projectId)}</span>}
+        </Link>
+      ))}
+    </aside>
+  );
+}

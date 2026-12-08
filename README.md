@@ -16,6 +16,7 @@ Chat agent dengan tool calling (Next.js 16 + AI SDK 7). Default-nya memakai mode
 | Run nyangkut | Sebelum run baru, status workflow run lama dicek: jika failed/cancelled/hilang, run ditandai `failed`; jika masih jalan tapi melewati `MAX_RUN_SECONDS` (default 900), workflow dibatalkan |
 | Biaya | `totalUsage` dicatat per run. Ada budget token harian per user dan global, serta rate limit per menit (`lib/limits.ts`) |
 | Tool via MCP | `@ai-sdk/mcp` (`lib/tools/mcp.ts`). Output tool dipotong (`TOOL_OUTPUT_MAX_CHARS`), gambar/biner dari MCP tidak masuk konteks |
+| Proyek | Seperti Projects di Claude: chat dikelompokkan per proyek. Setiap chat di proyek membawa **instruksi proyek**, **file pengetahuan** (teks), dan **memori proyek** di system prompt (`lib/projects.ts`). Memori diperbarui otomatis setelah setiap jawaban (`updateProjectMemoryStep`), sehingga chat berikutnya tahu isi chat sebelumnya; tokennya ikut kuota |
 | Mode Uncensored (opsional) | Isi `LLM_MODELS_UNCENSORED` dengan model tanpa tool calling (mis. Venice Uncensored). Pemilih mode muncul di halaman chat; mode dipilih per chat dan dicatat di `runs.mode`. Di mode ini tidak ada tool yang dikirim (termasuk pencarian web), dan jejak tool di riwayat dibuang sebelum dikirim ke model (`lib/modes.ts`) |
 | Gambar (opsional) | Venice, disimpan ke Vercel Blob **privat**. Disajikan lewat `/api/files/...` yang memeriksa pemilik |
 
@@ -90,6 +91,15 @@ proxy.ts                   cookie uid bertanda tangan
 - **Lokal (`npm run dev` / `npm start`):** memakai Local World (SQLite di `.next/workflow-data`). Run yang terputus saat proses mati dilanjutkan ketika server menyala lagi (`instrumentation.ts`).
 - **Self-host produksi:** pakai [Postgres World](https://workflow-sdk.dev/worlds/postgres), atau minimal set `WORKFLOW_LOCAL_DATA_DIR` ke folder di luar `.next`, karena `next build` mengosongkan `.next` (run yang sedang berjalan ikut hilang). Local World hanya untuk satu proses.
 - **Melihat run:** `npx workflow web` (dashboard lokal: step, retry, input/output tiap step). Data workflow lokal ada di `.next/workflow-data`, jadi jalankan dengan `WORKFLOW_LOCAL_DATA_DIR=.next/workflow-data`.
+
+## Proyek
+
+Buat proyek dari sidebar (**Proyek → + Baru**). Di halaman proyek:
+
+- **Instruksi proyek**: selalu ikut di system prompt semua chat proyek itu.
+- **Memori proyek**: setelah setiap jawaban di chat proyek, model (dari mode chat yang sama) menggabungkan memori lama dengan percakapan terbaru. Chat baru di proyek itu langsung membawa memori ini. Bisa diedit atau dikosongkan; panjangnya dibatasi `PROJECT_MEMORY_MAX_CHARS` (default 4000). Update memori adalah satu panggilan model tambahan per jawaban, dicatat di log `[project_memory]` dan dihitung ke kuota harian.
+- **Pengetahuan proyek**: file teks (txt, md, csv, json, kode). Isinya ikut di **setiap** pesan, jadi totalnya dibatasi `PROJECT_KNOWLEDGE_MAX_CHARS` (default 60000 karakter, sekitar 15 ribu token per pesan). PDF dan docx belum didukung.
+- Chat lama bisa dipindahkan ke/dari proyek lewat pemilih di atas halaman chat. Menghapus proyek tidak menghapus chat-nya.
 
 ## Login dengan Cloudflare Access
 

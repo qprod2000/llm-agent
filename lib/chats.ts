@@ -24,7 +24,7 @@ export async function getOrCreateChat(chatId: string, userId: string, title: str
 
 export async function listChats(userId: string, limit = 50) {
   return db()
-    .select({ id: chats.id, title: chats.title, updatedAt: chats.updatedAt })
+    .select({ id: chats.id, title: chats.title, updatedAt: chats.updatedAt, projectId: chats.projectId })
     .from(chats)
     .where(eq(chats.userId, userId))
     .orderBy(desc(chats.updatedAt))
@@ -84,4 +84,14 @@ export function titleFrom(msg: AppUIMessage): string {
     .trim()
     .replace(/\s+/g, " ");
   return text.slice(0, 60) || "Chat baru";
+}
+
+/** null = lepas dari proyek. Pemanggil wajib memastikan proyek milik user. */
+export async function setChatProject(chatId: string, userId: string, projectId: string | null) {
+  const rows = await db()
+    .update(chats)
+    .set({ projectId })
+    .where(and(eq(chats.id, chatId), eq(chats.userId, userId)))
+    .returning({ id: chats.id });
+  return rows.length > 0;
 }

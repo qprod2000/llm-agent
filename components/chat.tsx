@@ -4,12 +4,11 @@ import { useChat } from "@ai-sdk/react";
 import { WorkflowChatTransport } from "@ai-sdk/workflow/client";
 import { getToolOrDynamicToolName, isToolUIPart } from "ai";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Sidebar, useSidebarData } from "@/components/sidebar";
+import { useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { AppUIMessage } from "@/lib/chats";
-
-type ChatListItem = { id: string; title: string | null };
 
 // Sama dengan CHAT_MODES di lib/modes.ts (modul itu server-only).
 type ChatMode = "agent" | "uncensored";
@@ -93,6 +92,8 @@ export function Chat({
   resume,
   modes,
   initialMode,
+  initialProjectId,
+  chatExists,
 }: {
   id: string;
   initialMessages: AppUIMessage[];
@@ -101,19 +102,22 @@ export function Chat({
   /** Mode yang tersedia di server. Pemilih hanya tampil jika lebih dari satu. */
   modes: ChatMode[];
   initialMode: ChatMode;
+  /** Proyek chat ini (atau proyek tujuan untuk chat baru dari halaman proyek). */
+  initialProjectId: string | null;
+  /** false = chat belum tersimpan (belum ada pesan). */
+  chatExists: boolean;
 }) {
   const [input, setInput] = useState("");
   const [mode, setMode] = useState<ChatMode>(initialMode);
   // Transport dibuat sekali (useMemo); mode dibaca lewat ref saat request.
   const modeRef = useRef(mode);
   modeRef.current = mode;
-  const [chats, setChats] = useState<ChatListItem[]>([]);
+  const [projectId, setProjectId] = useState<string | null>(initialProjectId);
+  const projectRef = useRef(projectId);
+  projectRef.current = projectId;
+  const [moveError, setMoveError] = useState<string | null>(null);
+  const { chats, projects, refresh: refreshChats } = useSidebarData();
   const bottomRef = useRef<HTMLDivElement>(null);
-
-  const refreshChats = useCallback(async () => {
-    const res = await fetch("/api/chats");
-    if (res.ok) setChats(((await res.json()) as { chats: ChatListItem[] }).chats);
-  }, []);
 
   const transport = useMemo(
     () =>
@@ -140,6 +144,7 @@ export function Chat({
               messageId,
               message: last?.role === "user" ? last : undefined,
               mode: modeRef.current,
+              projectId: projectRef.current ?? undefined,
             },
           };
         },
@@ -156,15 +161,34 @@ export function Chat({
   });
 
   useEffect(() => {
-    void refreshChats();
-  }, [refreshChats]);
-  useEffect(() => {
     // Kurung kurawal wajib: scrollIntoView() di browser baru mengembalikan
     // Promise, dan effect tidak boleh mengembalikan selain fungsi cleanup.
     void bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
   const busy = status === "submitted" || status === "streaming";
+  const project = projects.find((p) => p.id === projectId);
+  const saved = chatExists || messages.length > 0;
+
+  async function moveTo(next: string | null) {
+    setMoveError(null);
+    if (!saved) {
+      // Chat belum ada di DB: proyek dikirim bersama pesan pertama.
+      setProjectId(next);
+      return;
+    }
+    const res = await fetch(`/api/chats/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ projectId: next }),
+    });
+    if (!res.ok) {
+      setMoveError(((await res.json().catch(() => ({}))) as { error?: string }).error ?? "Gagal memindahkan chat");
+      return;
+    }
+    setProjectId(next);
+    void refreshChats();
+  }
 
   function submit(e?: React.FormEvent) {
     e?.preventDefault();
@@ -176,15 +200,32 @@ export function Chat({
 
   return (
     <div className="app">
-      <aside className="sidebar">
-        <a href="/">+ Chat baru</a>
-        {chats.map((c) => (
-          <Link key={c.id} href={`/chat/${c.id}`} className={c.id === id ? "active" : undefined}>
-            {c.title || "Tanpa judul"}
-          </Link>
-        ))}
-      </aside>
+      <Sidebar chats={chats} projects={projects} activeChatId={id} activeProjectId={projectId} />
       <main className="main">
+        <div className="chat-head">
+          {project ? (
+            <Link href={`/project/${project.id}`}>📁 {project.name}</Link>
+          ) : (
+            <span className="muted">Tanpa proyek</span>
+          )}
+          {projects.length > 0 && (
+            <select
+              aria-label="Proyek"
+              value={projectId ?? ""}
+              onChange={(e) => void moveTo(e.target.value || null)}
+              disabled={busy}
+              title="Chat di dalam proyek memakai instruksi, file, dan memori proyek itu"
+            >
+              <option value="">— Tanpa proyek —</option>
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          )}
+          {moveError && <span className="error-inline">{moveError}</span>}
+        </div>
         <div className="messages">
           {messages.length === 0 && <div className="empty">Mulai percakapan.</div>}
           {messages.map((m) => (

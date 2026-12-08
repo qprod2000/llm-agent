@@ -13,6 +13,7 @@ import {
 import { db, schema } from "@/lib/db";
 import { env } from "@/lib/env";
 import { checkLimits, expireStaleRuns } from "@/lib/limits";
+import { getProject, projectContext } from "@/lib/projects";
 import { availableModes, CHAT_MODES, type ChatMode, isChatMode, modeConfig } from "@/lib/modes";
 import { uidFromRequest } from "@/lib/session";
 import { imageToolEnabled } from "@/lib/tools/image";
@@ -34,6 +35,8 @@ const bodySchema = z.object({
   messageId: z.string().max(128).optional(),
   message: z.unknown().optional(),
   mode: z.enum(CHAT_MODES).optional(),
+  // Hanya dipakai jika chat belum masuk proyek (chat baru dari halaman proyek).
+  projectId: z.string().uuid().optional(),
 });
 
 class Conflict extends Error {}
@@ -85,6 +88,14 @@ export async function POST(req: Request) {
   const cfg = modeConfig(parsed.data.mode ?? stored ?? modes[0]);
   const primary = cfg.models[0];
   if (cfg.mode !== chat.mode) await db().update(chats).set({ mode: cfg.mode }).where(eq(chats.id, chatId));
+
+  let projectId = chat.projectId;
+  if (!projectId && parsed.data.projectId && (await getProject(parsed.data.projectId, userId))) {
+    projectId = parsed.data.projectId;
+    await db().update(chats).set({ projectId }).where(eq(chats.id, chatId));
+  }
+  const context = projectId ? await projectContext(projectId) : "";
+  const systemPrompt = context ? `${cfg.systemPrompt}\n\n${context}` : cfg.systemPrompt;
 
   await expireStaleRuns(chatId);
 
@@ -143,9 +154,11 @@ export async function POST(req: Request) {
         mode: cfg.mode,
         models: cfg.models,
         maxSteps: env.maxSteps,
-        systemPrompt: cfg.systemPrompt,
+        systemPrompt,
         toolsEnabled: cfg.tools,
         imageEnabled: cfg.tools && imageToolEnabled(),
+        projectId,
+        projectMemoryMaxChars: env.projectMemoryMaxChars,
       },
     ]);
   } catch (e) {

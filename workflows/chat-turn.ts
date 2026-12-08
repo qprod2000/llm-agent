@@ -9,6 +9,7 @@ import {
   callMcpToolStep,
   finishTurnStep,
   generateImageStep,
+  updateProjectMemoryStep,
   listMcpToolsStep,
   recordStepStep,
 } from "./steps";
@@ -26,6 +27,9 @@ export type ChatTurnInput = {
   /** false untuk model tanpa tool calling: tidak ada tool yang dikirim. */
   toolsEnabled: boolean;
   imageEnabled: boolean;
+  /** Chat di dalam proyek: memori proyek diperbarui setelah jawaban selesai. */
+  projectId?: string | null;
+  projectMemoryMaxChars?: number;
 };
 
 /**
@@ -125,6 +129,22 @@ export async function chatTurn(input: ChatTurnInput) {
     mode: input.mode,
     toolCalls: result.steps.flatMap((s) => s.toolCalls.map((c) => c.toolName)),
   });
+
+  if (status === "done" && input.projectId) {
+    const lastUser = input.history.findLast((m) => m.role === "user");
+    const userText = lastUser ? lastUser.parts.map((p) => (p.type === "text" ? p.text : "")).join("\n") : "";
+    const assistantText = result.steps.map((s) => s.text).join("\n").trim();
+    if (assistantText) {
+      await updateProjectMemoryStep({
+        runId,
+        projectId: input.projectId,
+        models: input.models,
+        maxChars: input.projectMemoryMaxChars ?? 4000,
+        userText,
+        assistantText,
+      });
+    }
+  }
 
   return { status, steps: result.steps.length };
 }

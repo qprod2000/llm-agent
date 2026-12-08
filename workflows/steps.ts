@@ -2,15 +2,17 @@
 // Setiap step dicatat di event log workflow dan diulang otomatis jika gagal
 // (default 3 kali). Input dan output step harus bisa diserialisasi.
 
-import { and, eq } from "drizzle-orm";
+import { generateText } from "ai";
+import { and, eq, sql } from "drizzle-orm";
 import { FatalError } from "workflow";
 import { type AppUIMessage, upsertAssistantMessage } from "@/lib/chats";
 import { db, schema } from "@/lib/db";
 import { generateImageFile } from "@/lib/tools/image";
 import { runWithLedger } from "@/lib/tools/ledger";
 import { callMcpTool, listMcpTools, type McpToolDef } from "@/lib/tools/mcp";
+import { OpenRouterWorkflowModel } from "@/lib/workflow-model";
 
-const { runs } = schema;
+const { runs, projects } = schema;
 
 export async function listMcpToolsStep(): Promise<McpToolDef[]> {
   "use step";
@@ -117,5 +119,65 @@ export async function finishTurnStep(args: {
       ...(args.error ? { error: args.error.slice(0, 300) } : {}),
     };
     (args.status === "failed" ? console.error : console.log)(`[chat_run] ${JSON.stringify(line)}`);
+  }
+}
+
+const MEMORY_SYSTEM = `Kamu mengelola "memori proyek": catatan ringkas yang dibawa ke setiap percakapan baru di sebuah proyek.
+Gabungkan memori lama dengan percakapan terbaru menjadi memori baru.
+Aturan:
+- Simpan hal yang berguna untuk percakapan berikutnya: fakta tentang user dan tujuannya, keputusan, preferensi, hasil penting, istilah, dan pertanyaan yang masih terbuka.
+- Buang basa-basi dan detail yang tidak akan dipakai lagi. Jika informasi baru bertentangan dengan memori lama, pakai yang baru.
+- Tulis dalam bahasa yang dipakai user, sebagai poin-poin singkat dikelompokkan dengan judul pendek.
+- Jangan menyalin jawaban panjang; ringkas intinya.
+- Balas HANYA dengan isi memori baru, tanpa pembuka atau penutup.`;
+
+/**
+ * Perbarui memori proyek setelah satu giliran chat di proyek itu. Kegagalan
+ * tidak menggagalkan run (jawaban sudah tersimpan): cukup dicatat di log.
+ * Token yang dipakai ditambahkan ke run yang sama, jadi ikut kuota harian.
+ */
+export async function updateProjectMemoryStep(args: {
+  runId: string;
+  projectId: string;
+  models: string[];
+  maxChars: number;
+  userText: string;
+  assistantText: string;
+}) {
+  "use step";
+  try {
+    const [p] = await db().select({ memory: projects.memory, name: projects.name }).from(projects).where(eq(projects.id, args.projectId));
+    if (!p) return;
+    const clip = (t: string, n: number) => (t.length > n ? `${t.slice(0, n)}\n[…dipotong]` : t);
+    const res = await generateText({
+      model: new OpenRouterWorkflowModel(args.models),
+      system: MEMORY_SYSTEM,
+      prompt: [
+        `Proyek: ${p.name}`,
+        `Panjang maksimum memori: sekitar ${args.maxChars} karakter.`,
+        `<memori_lama>\n${p.memory.trim() || "(kosong)"}\n</memori_lama>`,
+        `<percakapan_terbaru>\nUser: ${clip(args.userText, 6000)}\n\nAsisten: ${clip(args.assistantText, 12000)}\n</percakapan_terbaru>`,
+      ].join("\n\n"),
+      maxRetries: 1,
+    });
+    const memory = res.text.trim().slice(0, args.maxChars);
+    if (memory) {
+      await db().update(projects).set({ memory, memoryUpdatedAt: new Date() }).where(eq(projects.id, args.projectId));
+    }
+    const input = res.usage.inputTokens ?? 0;
+    const output = res.usage.outputTokens ?? 0;
+    await db()
+      .update(runs)
+      .set({
+        inputTokens: sql`${runs.inputTokens} + ${input}`,
+        outputTokens: sql`${runs.outputTokens} + ${output}`,
+        totalTokens: sql`${runs.totalTokens} + ${res.usage.totalTokens ?? input + output}`,
+      })
+      .where(eq(runs.id, args.runId));
+    console.log(
+      `[project_memory] ${JSON.stringify({ runId: args.runId, projectId: args.projectId, model: res.response.modelId, chars: memory.length, inputTokens: input, outputTokens: output })}`,
+    );
+  } catch (e) {
+    console.warn(`[project_memory] gagal untuk run ${args.runId}: ${(e instanceof Error ? e.message : String(e)).slice(0, 300)}`);
   }
 }

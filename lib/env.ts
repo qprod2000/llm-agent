@@ -28,6 +28,10 @@ export const env = {
   dailyTokenBudgetGlobal: int("DAILY_TOKEN_BUDGET_GLOBAL", 2_000_000),
   toolOutputMaxChars: int("TOOL_OUTPUT_MAX_CHARS", 8_000),
   historyMaxMessages: int("HISTORY_MAX_MESSAGES", 40),
+  /** Total karakter semua file pengetahuan satu proyek (ikut di setiap pesan). */
+  projectKnowledgeMaxChars: int("PROJECT_KNOWLEDGE_MAX_CHARS", 60_000),
+  /** Panjang maksimum memori proyek. */
+  projectMemoryMaxChars: int("PROJECT_MEMORY_MAX_CHARS", 4_000),
   systemPrompt:
     process.env.SYSTEM_PROMPT ??
     "Kamu asisten yang membantu. Jawab dalam bahasa yang dipakai user. " +

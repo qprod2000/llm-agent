@@ -41,3 +41,39 @@ form.composer textarea { flex: 1; resize: none; background: var(--panel); color:
   border-radius: 8px; padding: 10px; font: inherit; min-height: 44px; max-height: 200px; }
 .empty { margin: auto; color: var(--muted); text-align: center; }
 @media (max-width: 760px) { .app { grid-template-columns: 1fr; } .sidebar { display: none; } }
+.side-head { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; color: var(--muted);
+  font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+.side-empty { color: var(--muted); font-size: 13px; padding: 0 8px; }
+.sidebar .count { color: var(--muted); font-size: 12px; float: right; }
+.sidebar .tag { display: block; color: var(--muted); font-size: 11px; }
+button.link { background: none; border: none; color: var(--accent); padding: 0 4px; font-size: 12px; text-transform: none; }
+button.primary { background: var(--accent); color: #0b1220; border-color: var(--accent); }
+button.danger { color: var(--danger); }
+.muted, .hint { color: var(--muted); }
+.hint { font-size: 13px; }
+.chat-head { display: flex; align-items: center; gap: 10px; padding: 8px 24px; border-bottom: 1px solid var(--border); font-size: 13px; }
+.chat-head a { text-decoration: none; }
+.chat-head select { margin-left: auto; background: var(--panel); color: var(--text); border: 1px solid var(--border);
+  border-radius: 8px; padding: 4px 8px; font: inherit; font-size: 13px; max-width: 220px; }
+.error-inline { color: var(--danger); }
+.main.project { overflow-y: auto; }
+.project-body { max-width: 820px; width: 100%; margin: 0 auto; padding: 24px; display: flex; flex-direction: column; gap: 8px; }
+.project-title { display: flex; gap: 12px; align-items: center; }
+.title-input, .desc-input { background: transparent; color: var(--text); border: 1px solid transparent; border-radius: 8px; font: inherit; padding: 4px 8px; }
+.title-input { flex: 1; font-size: 24px; font-weight: 600; }
+.title-input:hover, .title-input:focus, .desc-input:hover, .desc-input:focus { border-color: var(--border); outline: none; }
+.desc-input { color: var(--muted); }
+.project-body section { border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin-top: 12px; }
+.project-body h3 { margin: 0 0 4px; font-size: 15px; }
+.project-body p.hint { margin: 0 0 8px; }
+.project-body textarea { width: 100%; background: var(--panel); color: var(--text); border: 1px solid var(--border);
+  border-radius: 8px; padding: 10px; font: inherit; resize: vertical; }
+.save-row { display: flex; gap: 12px; align-items: center; margin-top: 8px; }
+.meter { height: 6px; background: var(--panel); border-radius: 3px; overflow: hidden; margin-bottom: 8px; }
+.meter div { height: 100%; background: var(--accent); }
+.file-list, .chat-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.file-list li, .chat-list li { display: flex; gap: 12px; align-items: center; }
+.file-list li span:first-child, .chat-list li a { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-list a { text-decoration: none; }
+.upload { display: inline-block; margin-top: 10px; color: var(--accent); cursor: pointer; font-size: 14px; }
+.upload input { display: none; }
