@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { moveChat, Sidebar, useSidebarData } from "@/components/sidebar";
 
 type Project = {
@@ -72,20 +72,67 @@ export function ProjectView({
   const dirty =
     name !== saved.name || description !== saved.description || instructions !== saved.instructions || memory !== saved.memory;
 
+  // Hanya kolom yang berubah yang dikirim, supaya memori yang baru diperbarui
+  // model di latar belakang tidak tertimpa nilai lama dari halaman ini.
+  const current = { name, description, instructions, memory };
+  const currentRef = useRef(current);
+  currentRef.current = current;
+  const savedRef = useRef(saved);
+  savedRef.current = saved;
+  const saving = useRef(false);
+
   async function save() {
+    if (saving.current) return;
+    const cur = currentRef.current;
+    const base = savedRef.current;
+    if (!cur.name.trim()) return;
+    const patch: Partial<typeof cur> = {};
+    for (const k of ["name", "description", "instructions", "memory"] as const) if (cur[k] !== base[k]) patch[k] = cur[k];
+    if (Object.keys(patch).length === 0) return;
+    saving.current = true;
     setBusy(true);
-    setStatus(null);
-    const res = await fetch(`/api/projects/${project.id}`, {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name, description, instructions, memory }),
-    });
-    setBusy(false);
-    if (!res.ok) return setStatus(await errorOf(res, "Gagal menyimpan"));
-    setSaved({ ...saved, name, description, instructions, memory });
-    setStatus("Tersimpan.");
-    void side.refresh();
+    setStatus("Menyimpan…");
+    try {
+      const res = await fetch(`/api/projects/${project.id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(patch),
+        keepalive: true,
+      });
+      if (!res.ok) return setStatus(await errorOf(res, "Gagal menyimpan"));
+      setSaved((prev) => ({ ...prev, ...patch }));
+      setStatus("Tersimpan.");
+      if (patch.name !== undefined) void side.refresh();
+    } catch {
+      setStatus("Gagal menyimpan (koneksi).");
+    } finally {
+      saving.current = false;
+      setBusy(false);
+    }
   }
+
+  // Simpan otomatis 1 detik setelah berhenti mengetik.
+  useEffect(() => {
+    if (!dirty) return;
+    const t = setTimeout(() => void save(), 1000);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [name, description, instructions, memory, saved, dirty]);
+
+  // Peringatkan bila halaman ditutup sebelum sempat tersimpan.
+  useEffect(() => {
+    if (!dirty) return;
+    const onLeave = (e: BeforeUnloadEvent) => {
+      void save();
+      e.preventDefault();
+    };
+    window.addEventListener("beforeunload", onLeave);
+    return () => window.removeEventListener("beforeunload", onLeave);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dirty]);
+
+  // Simpan juga saat pindah halaman di dalam aplikasi (mis. klik chat di sidebar).
+  useEffect(() => () => void save(), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function upload(list: FileList | null) {
     if (!list) return;
@@ -142,7 +189,7 @@ export function ProjectView({
       <main className="main project">
         <div className="project-body">
           <div className="project-title">
-            <input className="title-input" value={name} onChange={(e) => setName(e.target.value)} aria-label="Nama proyek" maxLength={100} />
+            <input className="title-input" value={name} onChange={(e) => setName(e.target.value)} onBlur={() => void save()} aria-label="Nama proyek" maxLength={100} />
             <button type="button" className="primary" onClick={newChat}>
               + Chat baru di proyek ini
             </button>
@@ -150,7 +197,7 @@ export function ProjectView({
           <input
             className="desc-input"
             value={description}
-            onChange={(e) => setDescription(e.target.value)}
+            onChange={(e) => setDescription(e.target.value)} onBlur={() => void save()}
             placeholder="Deskripsi singkat (opsional)"
             maxLength={1000}
           />
@@ -161,7 +208,7 @@ export function ProjectView({
             <textarea
               rows={6}
               value={instructions}
-              onChange={(e) => setInstructions(e.target.value)}
+              onChange={(e) => setInstructions(e.target.value)} onBlur={() => void save()}
               placeholder="Contoh: Kamu membantu aku menulis novel fantasi. Tokoh utama bernama Sari…"
             />
           </section>
@@ -176,7 +223,7 @@ export function ProjectView({
             <textarea
               rows={8}
               value={memory}
-              onChange={(e) => setMemory(e.target.value)}
+              onChange={(e) => setMemory(e.target.value)} onBlur={() => void save()}
               placeholder="Belum ada memori. Akan terisi setelah ada percakapan di proyek ini."
             />
             <div className="hint">
@@ -188,7 +235,7 @@ export function ProjectView({
             <button type="button" className="primary" onClick={() => void save()} disabled={!dirty || busy || !name.trim()}>
               Simpan perubahan
             </button>
-            {status && <span className="hint">{status}</span>}
+            <span className="hint">{dirty ? (busy ? "Menyimpan…" : status?.startsWith("Gagal") ? status : "Belum tersimpan — tersimpan otomatis sebentar lagi.") : (status ?? "Perubahan tersimpan otomatis.")}</span>
           </div>
 
           <section>
