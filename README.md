@@ -87,4 +87,4 @@ proxy.ts                   cookie uid bertanda tangan
 
 1. Import repo, isi environment variables dari `.env.example`.
 2. Hubungkan Postgres (Neon/Supabase) dan, jika memakai gambar, store Blob.
-3. Jalankan `npm run db:migrate` dengan `DATABASE_URL` produksi (sekali, dan setiap ada file baru di `drizzle/`).
+3. Migrasi jalan otomatis saat build lewat script `vercel-build` (`drizzle-kit migrate && next build`), jadi build gagal kalau `DATABASE_URL` belum ada. Kalau preview memakai database yang sama dengan produksi, migrasi dari branch lain ikut terpasang di sana; pakai branch database per preview (Neon) untuk menghindarinya.
