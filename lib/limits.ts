@@ -1,4 +1,5 @@
-import { and, eq, gte, lt, sql } from "drizzle-orm";
+import { and, eq, gte, sql } from "drizzle-orm";
+import { getRun } from "workflow/api";
 import { db, schema } from "@/lib/db";
 import { env } from "@/lib/env";
 
@@ -47,14 +48,46 @@ export async function checkLimits(userId: string): Promise<LimitResult> {
 }
 
 /**
- * Run yang masih "running" melewati MAX_RUN_SECONDS berarti fungsinya mati
- * (timeout/crash) tanpa sempat menulis status akhir. Tandai gagal supaya chat
- * tidak terkunci oleh unique index runs_one_active_per_chat.
+ * Lepaskan kunci "satu run aktif per chat" dari run yang sudah tidak hidup.
+ *
+ * Dengan Workflow SDK, run yang lama belum tentu mati: workflow bisa sedang
+ * mengulang step. Karena itu status workflow-nya dicek dulu:
+ * - workflow failed/cancelled (atau tidak ditemukan) -> run ditandai failed;
+ * - workflow masih jalan tapi melewati MAX_RUN_SECONDS -> dibatalkan, lalu failed;
+ * - selain itu dibiarkan (chat tetap terkunci sampai run selesai).
  */
 export async function expireStaleRuns(chatId: string): Promise<void> {
-  const cutoff = new Date(Date.now() - env.maxRunSeconds * 1000);
-  await db()
-    .update(runs)
-    .set({ status: "failed", error: "timeout: run tidak selesai", finishedAt: new Date() })
-    .where(and(eq(runs.chatId, chatId), eq(runs.status, "running"), lt(runs.startedAt, cutoff)));
+  const active = await db()
+    .select({ id: runs.id, workflowRunId: runs.workflowRunId, startedAt: runs.startedAt })
+    .from(runs)
+    .where(and(eq(runs.chatId, chatId), eq(runs.status, "running")));
+
+  for (const r of active) {
+    const tooOld = Date.now() - r.startedAt.getTime() > env.maxRunSeconds * 1000;
+    let reason: string | null = null;
+
+    if (!r.workflowRunId) {
+      // Transaksi sudah commit tetapi start() gagal / belum tercatat.
+      if (Date.now() - r.startedAt.getTime() > 60_000) reason = "workflow tidak pernah dimulai";
+    } else {
+      const run = getRun(r.workflowRunId);
+      const status = await run.status.catch(() => "missing" as const);
+      if (status === "failed" || status === "cancelled" || status === "missing") {
+        reason = `workflow ${status}`;
+      } else if (status === "completed") {
+        // Workflow selesai tetapi step akhir tidak menulis status (seharusnya tidak terjadi).
+        reason = "workflow selesai tanpa status akhir";
+      } else if (tooOld) {
+        await run.cancel().catch(() => {});
+        reason = `timeout: melewati ${env.maxRunSeconds} detik`;
+      }
+    }
+
+    if (reason) {
+      await db()
+        .update(runs)
+        .set({ status: "failed", error: reason, finishedAt: new Date() })
+        .where(and(eq(runs.id, r.id), eq(runs.status, "running")));
+    }
+  }
 }

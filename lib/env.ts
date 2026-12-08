@@ -18,8 +18,8 @@ export const env = {
   /** Model pertama = utama, sisanya = fallback yang dicoba OpenRouter berurutan. */
   models: list("LLM_MODELS"),
   maxSteps: int("MAX_STEPS", 6),
-  /** Batas waktu satu run. Run "running" yang lebih tua dari ini dianggap gagal. */
-  maxRunSeconds: int("MAX_RUN_SECONDS", 300),
+  /** Batas waktu satu run. Workflow yang masih jalan melewati ini dibatalkan. */
+  maxRunSeconds: int("MAX_RUN_SECONDS", 900),
   rateLimitPerMinute: int("RATE_LIMIT_PER_MINUTE", 10),
   /** 0 = tanpa batas. */
   dailyTokenBudgetPerUser: int("DAILY_TOKEN_BUDGET_PER_USER", 200_000),

@@ -1,18 +1,19 @@
 # llm-agent
 
-Chat agent dengan tool calling (Next.js 16 + AI SDK 7). Default-nya memakai model gratis OpenRouter dengan fallback yang benar-benar jalan. Tool diambil dari MCP server. Percakapan dan run disimpan di Postgres.
+Chat agent dengan tool calling (Next.js 16 + AI SDK 7). Default-nya memakai model gratis OpenRouter dengan fallback yang benar-benar jalan. Tool diambil dari MCP server. Percakapan dan run disimpan di Postgres. Setiap giliran chat berjalan sebagai **workflow durable** (`WorkflowAgent` + Workflow SDK): jika server mati di tengah jawaban, run dilanjutkan dari step terakhir.
 
 ## Fitur dan cara kerjanya
 
 | Fitur | Implementasi |
 |---|---|
-| Loop agent | `streamText` + tools + `stopWhen: isStepCount(MAX_STEPS)` (default 6) |
-| Fallback model | Array `models` di OpenRouter (`lib/model.ts`). Fallback terjadi di OpenRouter dalam satu request. `maxRetries` hanya mengulang model yang sama. Model yang benar-benar menjawab dicatat di `runs.model_served` dan ditampilkan di bawah jawaban |
+| Loop agent | `WorkflowAgent` (`@ai-sdk/workflow`) + tools + `stopWhen: isStepCount(MAX_STEPS)` (default 6), di dalam workflow `workflows/chat-turn.ts` |
+| Durable | Satu giliran chat = satu workflow run. Panggilan model dan setiap tool call adalah step yang tercatat di event log dan diulang otomatis jika gagal. Proses mati di tengah jalan: run dilanjutkan dari step terakhir yang selesai, tanpa mengulang model call atau tool yang sudah selesai |
+| Fallback model | Array `models` di OpenRouter (`lib/workflow-model.ts`, model yang bisa diserialisasi untuk workflow; API key tidak masuk event log). Fallback terjadi di OpenRouter dalam satu request. `maxRetries` hanya mengulang model yang sama. Model yang benar-benar menjawab dicatat di `runs.model_served` dan ditampilkan di bawah jawaban |
 | Percakapan | Tabel `chats` + `messages`. `chatId` dikirim dari client, riwayat dimuat dari DB (client hanya mengirim pesan terakhir) |
 | Request ganda | Unique index "satu run aktif per chat". Pesan user disimpan di transaksi yang sama dengan run, jadi request yang ditolak tidak meninggalkan pesan yatim. Pesan yang sudah dijawab tidak diproses ulang (409) |
-| Tool call | Setiap tool call (termasuk yang paralel dalam satu step) dicatat di `tool_calls` **sebelum** dieksekusi. Eksekusi ulang dengan `toolCallId` yang sama dalam satu run mengembalikan hasil tersimpan |
-| Koneksi putus | Tanpa `abortSignal`. Stream UI dicabang dua: satu cabang ke browser, satu dibaca habis di server dan dijaga oleh `after()`. Jawaban dan usage tetap tersimpan meski tab ditutup |
-| Run nyangkut | Run `running` yang lebih tua dari `MAX_RUN_SECONDS` otomatis ditandai `failed`, jadi chat tidak terkunci |
+| Tool call | Setiap tool call (termasuk yang paralel dalam satu step) dicatat di `tool_calls` **sebelum** dieksekusi. Jika step diulang setelah tool selesai, hasil tersimpan dikembalikan tanpa menjalankan tool lagi |
+| Koneksi putus / reload | Workflow tetap jalan tanpa browser. `WorkflowChatTransport` menyambung ulang ke `/api/chat/[chatId]/stream` dan melanjutkan dari chunk terakhir. Reload di tengah jawaban: halaman mendeteksi run aktif dan menyambung ke stream-nya |
+| Run nyangkut | Sebelum run baru, status workflow run lama dicek: jika failed/cancelled/hilang, run ditandai `failed`; jika masih jalan tapi melewati `MAX_RUN_SECONDS` (default 900), workflow dibatalkan |
 | Biaya | `totalUsage` dicatat per run. Ada budget token harian per user dan global, serta rate limit per menit (`lib/limits.ts`) |
 | Tool via MCP | `@ai-sdk/mcp` (`lib/tools/mcp.ts`). Output tool dipotong (`TOOL_OUTPUT_MAX_CHARS`), gambar/biner dari MCP tidak masuk konteks |
 | Gambar (opsional) | Venice, disimpan ke Vercel Blob **privat**. Disajikan lewat `/api/files/...` yang memeriksa pemilik |
@@ -48,28 +49,42 @@ Nama tool di model menjadi `<name>_<tool>` (misal `web_search`). Pakai `allow` u
 ## Struktur
 
 ```
-app/api/chat/route.ts      loop agent, run, persistence
+workflows/chat-turn.ts     workflow satu giliran chat (WorkflowAgent, tanpa I/O langsung)
+workflows/steps.ts         step: DB, MCP, Venice/Blob (diulang otomatis jika gagal)
+app/api/chat/route.ts      validasi, run + pesan user (1 transaksi), start() workflow
+app/api/chat/[id]/stream   sambung ulang ke stream run terakhir chat (cek pemilik)
 app/api/chats/...          daftar & riwayat chat (cek pemilik)
 app/api/files/[...path]    sajikan file Blob privat
-lib/model.ts               OpenRouter + fallback
-lib/limits.ts              rate limit, budget, run nyangkut
+lib/workflow-model.ts      model OpenRouter yang bisa diserialisasi + fallback
+lib/workflow-stream.ts     stream workflow -> UI chunks (+ metadata model)
+lib/assistant-message.ts   susun UIMessage dari hasil step untuk disimpan
+lib/limits.ts              rate limit, budget, pelepasan run nyangkut
 lib/tools/                 MCP client, tool gambar, ledger tool call
 lib/db/schema.ts           chats, messages, runs, tool_calls
+instrumentation.ts         world.start() saat boot (pemulihan run di self-host)
 proxy.ts                   cookie uid bertanda tangan
-scripts/free-tool-models.mjs
 ```
+
+## Workflow: deploy dan observability
+
+- **Vercel:** tidak perlu konfigurasi. Workflow SDK memakai Vercel World (penyimpanan, antrean, dan pemulihan dikelola Vercel).
+- **Lokal (`npm run dev` / `npm start`):** memakai Local World (SQLite di `.next/workflow-data`). Run yang terputus saat proses mati dilanjutkan ketika server menyala lagi (`instrumentation.ts`).
+- **Self-host produksi:** pakai [Postgres World](https://workflow-sdk.dev/worlds/postgres), atau minimal set `WORKFLOW_LOCAL_DATA_DIR` ke folder di luar `.next`, karena `next build` mengosongkan `.next` (run yang sedang berjalan ikut hilang). Local World hanya untuk satu proses.
+- **Melihat run:** `npx workflow web` (dashboard lokal: step, retry, input/output tiap step). Data workflow lokal ada di `.next/workflow-data`, jadi jalankan dengan `WORKFLOW_LOCAL_DATA_DIR=.next/workflow-data`.
 
 ## Batasan yang perlu diketahui
 
 - **Identitas user anonim.** Cookie `uid` bertanda tangan memisahkan percakapan antar-browser, tapi itu bukan login. User yang menghapus cookie mendapat identitas baru (dan kuota baru), karena itu ada `DAILY_TOKEN_BUDGET_GLOBAL`. Tambahkan auth sungguhan sebelum app dipakai publik.
-- **Belum durable.** Jika fungsi serverless mati di tengah run, run itu tidak dilanjutkan. Run hanya ditandai gagal dan user bisa mencoba lagi. Untuk melanjutkan dari step terakhir, langkah berikutnya adalah `WorkflowAgent` dari `@ai-sdk/workflow` (Workflow DevKit). Ledger `tool_calls` sudah menyimpan data yang dibutuhkan untuk itu.
+- **Durabilitas per step.** Step yang sedang berjalan saat proses mati dijalankan ulang dari awal. Untuk panggilan model, artinya satu request ulang ke OpenRouter (teks parsial dibuang otomatis lewat `reset-step`). Untuk tool, ledger mencegah pengulangan jika tool sudah selesai, tapi tool yang mati DI TENGAH eksekusi akan dijalankan lagi: buat tool dengan efek samping idempoten.
+- **Konfigurasi dibekukan per run.** Model, `MAX_STEPS`, dan prompt dikirim sebagai argumen saat run dimulai. Mengubah env tidak memengaruhi run yang sedang berjalan.
 - **Budget bisa sedikit terlampaui.** Usage baru tercatat saat run selesai, jadi run yang sedang berjalan belum terhitung.
 - **Tool gambar Venice belum diuji ke API asli.** Endpoint `POST /api/v1/image/generate` dan bentuk respons `images[]` (base64) perlu dicek ke dokumentasi Venice. ID model dan parameter ukuran sengaja tidak di-hardcode.
 - **Batas panjang `models` di OpenRouter.** Cek dokumentasi OpenRouter untuk jumlah maksimum. Daftar 2–3 model sudah cukup.
+- Pada jawaban yang dilanjutkan setelah reload, label model di bawah jawaban baru muncul setelah halaman dimuat ulang lagi.
 - Menghapus chat tidak menghapus gambar di Blob, dan catatan `runs` tetap disimpan (untuk perhitungan kuota).
 
 ## Deploy ke Vercel
 
 1. Import repo, isi environment variables dari `.env.example`.
 2. Hubungkan Postgres (Neon/Supabase) dan, jika memakai gambar, store Blob.
-3. Jalankan `npm run db:migrate` sekali dengan `DATABASE_URL` produksi.
+3. Jalankan `npm run db:migrate` dengan `DATABASE_URL` produksi (sekali, dan setiap ada file baru di `drizzle/`).

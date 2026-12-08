@@ -1,7 +1,9 @@
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 import { Chat } from "@/components/chat";
+import { and, eq } from "drizzle-orm";
 import { getChat, loadMessages } from "@/lib/chats";
+import { db, schema } from "@/lib/db";
 import { SESSION_COOKIE, verifyUid } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
@@ -15,5 +17,17 @@ export default async function ChatPage({ params }: { params: Promise<{ id: strin
   if (chat && chat.userId !== userId) notFound();
 
   const messages = chat ? await loadMessages(id) : [];
-  return <Chat key={id} id={id} initialMessages={messages} />;
+
+  // Run masih berjalan (misalnya halaman dimuat ulang di tengah jawaban):
+  // client menyambung ke stream-nya. Jawaban yang belum selesai belum ada di
+  // DB, jadi tidak tampil dobel.
+  const active = chat
+    ? await db()
+        .select({ id: schema.runs.id })
+        .from(schema.runs)
+        .where(and(eq(schema.runs.chatId, id), eq(schema.runs.status, "running")))
+        .limit(1)
+    : [];
+
+  return <Chat key={id} id={id} initialMessages={messages} resume={active.length > 0} />;
 }

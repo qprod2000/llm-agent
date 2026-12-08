@@ -1,7 +1,8 @@
 "use client";
 
 import { useChat } from "@ai-sdk/react";
-import { DefaultChatTransport, getToolOrDynamicToolName, isToolUIPart } from "ai";
+import { WorkflowChatTransport } from "@ai-sdk/workflow/client";
+import { getToolOrDynamicToolName, isToolUIPart } from "ai";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
@@ -11,11 +12,15 @@ import type { AppUIMessage } from "@/lib/chats";
 type ChatListItem = { id: string; title: string | null };
 
 function errorFromResponse(message: string): string {
-  // Error dari route (4xx) berbentuk JSON { error }.
-  try {
-    const parsed = JSON.parse(message) as { error?: string };
-    if (parsed.error) return parsed.error;
-  } catch {}
+  // Error dari route (4xx) berbentuk JSON { error }. WorkflowChatTransport
+  // membungkusnya menjadi "Failed to fetch chat: <status> <body>".
+  const start = message.indexOf("{");
+  if (start >= 0) {
+    try {
+      const parsed = JSON.parse(message.slice(start)) as { error?: string };
+      if (parsed.error) return parsed.error;
+    } catch {}
+  }
   return message || "Terjadi kesalahan.";
 }
 
@@ -75,7 +80,16 @@ function MessageView({ message }: { message: AppUIMessage }) {
   );
 }
 
-export function Chat({ id, initialMessages }: { id: string; initialMessages: AppUIMessage[] }) {
+export function Chat({
+  id,
+  initialMessages,
+  resume,
+}: {
+  id: string;
+  initialMessages: AppUIMessage[];
+  /** true jika server mendapati run yang masih berjalan untuk chat ini. */
+  resume: boolean;
+}) {
   const [input, setInput] = useState("");
   const [chats, setChats] = useState<ChatListItem[]>([]);
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -87,8 +101,16 @@ export function Chat({ id, initialMessages }: { id: string; initialMessages: App
 
   const transport = useMemo(
     () =>
-      new DefaultChatTransport<AppUIMessage>({
+      new WorkflowChatTransport<AppUIMessage>({
         api: "/api/chat",
+        // Stream putus sebelum chunk `finish` (jaringan, function timeout,
+        // reload halaman): transport menyambung ke endpoint ini dan
+        // melanjutkan dari chunk terakhir yang diterima. Kuncinya chatId,
+        // jadi tidak perlu menyimpan run id di localStorage.
+        prepareReconnectToStreamRequest: ({ id }) => ({
+          api: `/api/chat/${encodeURIComponent(id)}/stream`,
+          credentials: "same-origin",
+        }),
         // Kirim pesan terakhir saja; server memuat riwayat dari database.
         // Saat regenerate, pesan user terakhir tetap dikirim: jika request
         // sebelumnya ditolak sebelum pesan tersimpan, server menyimpannya
@@ -107,6 +129,7 @@ export function Chat({ id, initialMessages }: { id: string; initialMessages: App
     id,
     messages: initialMessages,
     transport,
+    resume,
     onFinish: () => void refreshChats(),
   });
 

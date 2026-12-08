@@ -60,7 +60,7 @@ export async function upsertAssistantMessage(chatId: string, msg: AppUIMessage) 
     .insert(messages)
     .values({ id: msg.id, chatId, role: "assistant", parts: msg.parts, metadata: msg.metadata ?? null })
     .onConflictDoUpdate({
-      target: messages.id,
+      target: [messages.chatId, messages.id],
       set: { parts: msg.parts, metadata: msg.metadata ?? null },
     });
   await db().update(chats).set({ updatedAt: new Date() }).where(eq(chats.id, chatId));

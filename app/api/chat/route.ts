@@ -1,13 +1,6 @@
-import {
-  convertToModelMessages,
-  createUIMessageStreamResponse,
-  isStepCount,
-  safeValidateUIMessages,
-  streamText,
-  toUIMessageStream,
-} from "ai";
-import { and, eq } from "drizzle-orm";
-import { after } from "next/server";
+import { createUIMessageStreamResponse, safeValidateUIMessages } from "ai";
+import { eq } from "drizzle-orm";
+import { start } from "workflow/api";
 import { z } from "zod";
 import {
   type AppUIMessage,
@@ -16,15 +9,18 @@ import {
   loadMessages,
   saveUserMessage,
   titleFrom,
-  upsertAssistantMessage,
 } from "@/lib/chats";
 import { db, schema } from "@/lib/db";
 import { env } from "@/lib/env";
 import { checkLimits, expireStaleRuns } from "@/lib/limits";
-import { chatModel } from "@/lib/model";
 import { uidFromRequest } from "@/lib/session";
-import { buildTools } from "@/lib/tools";
+import { imageToolEnabled } from "@/lib/tools/image";
+import { uiStreamFromRun } from "@/lib/workflow-stream";
+import { chatTurn } from "@/workflows/chat-turn";
 
+// Route ini hanya memulai workflow dan meneruskan stream-nya. Jika function
+// ini timeout atau browser putus, workflow tetap jalan; client menyambung lagi
+// lewat /api/chat/[id]/stream.
 export const maxDuration = 300;
 
 const { runs } = schema;
@@ -38,6 +34,8 @@ const bodySchema = z.object({
   message: z.unknown().optional(),
 });
 
+class Conflict extends Error {}
+
 function json(status: number, error: string, headers?: Record<string, string>) {
   return Response.json({ error }, { status, headers });
 }
@@ -46,8 +44,6 @@ function isUniqueViolation(e: unknown): boolean {
   const err = e as { code?: string; cause?: { code?: string } };
   return err?.code === "23505" || err?.cause?.code === "23505";
 }
-
-class Conflict extends Error {}
 
 function errorText(e: unknown): string {
   return (e instanceof Error ? e.message : String(e)).slice(0, 2000);
@@ -59,7 +55,10 @@ export async function POST(req: Request) {
 
   const parsed = bodySchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return json(400, "Body tidak valid");
-  const { id: chatId, trigger, messageId } = parsed.data;
+  const { id: chatId, trigger } = parsed.data;
+
+  const [primary] = env.models;
+  if (!primary) return json(500, "LLM_MODELS belum diisi");
 
   const limit = await checkLimits(userId);
   if (!limit.ok) return json(limit.status, limit.reason, { "Retry-After": String(limit.retryAfter) });
@@ -83,7 +82,6 @@ export async function POST(req: Request) {
   // Unique index runs_one_active_per_chat menolak run kedua di chat yang sama.
   // Karena pesan user disimpan di transaksi yang sama, pesan dari request
   // yang ditolak ikut dibatalkan dan riwayat tidak rusak.
-  const { model, primary } = chatModel();
   let runId: string;
   let history: AppUIMessage[];
   try {
@@ -94,9 +92,17 @@ export async function POST(req: Request) {
         .returning({ id: runs.id });
 
       if (userMessage) await saveUserMessage(chatId, userMessage, tx);
-      if (trigger === "regenerate-message" && messageId) await deleteMessage(chatId, messageId, tx);
 
       let h = await loadMessages(chatId, tx);
+      if (trigger === "regenerate-message") {
+        // Hapus jawaban assistant di ujung riwayat. ID pesan di client bisa
+        // berbeda dengan ID di DB (pesan disimpan oleh workflow), jadi yang
+        // dihapus ditentukan dari DB, bukan dari messageId client.
+        while (h.at(-1)?.role === "assistant") {
+          await deleteMessage(chatId, h.at(-1)!.id, tx);
+          h = h.slice(0, -1);
+        }
+      }
       if (h.length > env.historyMaxMessages) {
         h = h.slice(-env.historyMaxMessages);
         while (h.length > 0 && h[0].role !== "user") h.shift();
@@ -115,105 +121,32 @@ export async function POST(req: Request) {
     throw e;
   }
 
-  // Update status akhir hanya jika run masih "running" (status pertama menang).
-  const finishRun = (patch: Partial<typeof runs.$inferInsert>) =>
-    db()
-      .update(runs)
-      .set({ ...patch, finishedAt: new Date() })
-      .where(and(eq(runs.id, runId), eq(runs.status, "running")));
-
-  let toolset: Awaited<ReturnType<typeof buildTools>>;
-  let modelMessages: Awaited<ReturnType<typeof convertToModelMessages>>;
+  // --- Mulai workflow durable ---------------------------------------------
+  let run: Awaited<ReturnType<typeof start>>;
   try {
-    toolset = await buildTools({ userId, runId });
-    // AI SDK 6+: convertToModelMessages async.
-    modelMessages = await convertToModelMessages(history, {
-      tools: toolset.tools,
-      ignoreIncompleteToolCalls: true,
-    });
+    run = await start(chatTurn, [
+      {
+        runId,
+        chatId,
+        userId,
+        history,
+        models: env.models,
+        maxSteps: env.maxSteps,
+        systemPrompt: env.systemPrompt,
+        imageEnabled: imageToolEnabled(),
+      },
+    ]);
   } catch (e) {
-    await finishRun({ status: "failed", error: errorText(e) });
+    await db()
+      .update(runs)
+      .set({ status: "failed", error: `start gagal: ${errorText(e)}`, finishedAt: new Date() })
+      .where(eq(runs.id, runId));
     throw e;
   }
-  const { tools, close } = toolset;
+  await db().update(runs).set({ workflowRunId: run.runId }).where(eq(runs.id, runId));
 
-  const result = streamText({
-    model,
-    instructions: env.systemPrompt,
-    messages: modelMessages,
-    tools,
-    stopWhen: isStepCount(env.maxSteps),
-    // Mengulang request ke model yang SAMA untuk error sementara. Fallback ke
-    // model lain diurus OpenRouter (lib/model.ts).
-    maxRetries: 1,
-    // Sengaja TANPA abortSignal: req.signal. Jika koneksi user putus, run tetap
-    // selesai di server (stream dibaca habis di bawah) dan statusnya tercatat.
-    onStepEnd: async (step) => {
-      await db()
-        .update(runs)
-        .set({ steps: step.stepNumber + 1, modelServed: step.response.modelId })
-        .where(eq(runs.id, runId));
-    },
-    onEnd: async (e) => {
-      await finishRun({
-        status: "done",
-        modelServed: e.response.modelId,
-        steps: e.steps.length,
-        inputTokens: e.totalUsage.inputTokens ?? 0,
-        outputTokens: e.totalUsage.outputTokens ?? 0,
-        totalTokens: e.totalUsage.totalTokens ?? 0,
-      });
-    },
-    onError: async ({ error }) => {
-      console.error("[chat] stream error", error);
-      await finishRun({ status: "failed", error: errorText(error) });
-    },
-    onAbort: async ({ steps }) => {
-      await finishRun({ status: "aborted", steps: steps.length });
-    },
+  return createUIMessageStreamResponse({
+    stream: uiStreamFromRun(run),
+    headers: { "x-workflow-run-id": run.runId },
   });
-
-  const uiStream = toUIMessageStream<typeof tools, AppUIMessage>({
-    stream: result.stream,
-    tools,
-    originalMessages: history,
-    generateMessageId: () => crypto.randomUUID(),
-    messageMetadata: ({ part }) => {
-      if (part.type === "finish-step") return { model: part.response.modelId };
-      if (part.type === "finish") return { totalTokens: part.totalUsage.totalTokens };
-      return undefined;
-    },
-    onError: (error) => {
-      const msg = errorText(error);
-      if (/429|rate.?limit/i.test(msg)) return "Model sedang sibuk atau kena rate limit. Coba lagi sebentar.";
-      return "Terjadi kesalahan saat membuat jawaban.";
-    },
-    onEnd: async ({ responseMessage }) => {
-      try {
-        if (responseMessage.parts.length > 0) await upsertAssistantMessage(chatId, responseMessage);
-      } finally {
-        await close();
-      }
-    },
-  });
-
-  // Satu cabang ke browser, satu cabang dibaca habis oleh server. Jika browser
-  // putus, cabang server tetap menarik stream sampai selesai sehingga onEnd
-  // (simpan pesan + catat usage) tetap jalan. after() menjaga fungsi tetap
-  // hidup sampai itu selesai.
-  const [toClient, toServer] = uiStream.tee();
-  const drained = (async () => {
-    const reader = toServer.getReader();
-    while (!(await reader.read()).done) {
-      /* buang */
-    }
-  })().catch(async (e) => {
-    console.error("[chat] drain error", e);
-    await finishRun({ status: "failed", error: errorText(e) });
-  });
-  after(() => drained);
-
-  const headers: Record<string, string> = {};
-  if (toolset.errors.length > 0) headers["X-MCP-Errors"] = String(toolset.errors.length);
-  return createUIMessageStreamResponse({ stream: toClient, headers });
 }

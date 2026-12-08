@@ -28,8 +28,10 @@ export const chats = pgTable(
 export const messages = pgTable(
   "messages",
   {
-    // ID UIMessage dari AI SDK. Insert pesan user bersifat idempoten lewat PK ini.
-    id: text("id").primaryKey(),
+    // ID UIMessage dari AI SDK (dibuat client). Kunci (chat_id, id), bukan id
+    // saja: ID dari client tidak boleh bisa bentrok dengan pesan di chat lain.
+    // Insert pesan user idempoten lewat kunci ini.
+    id: text("id").notNull(),
     chatId: text("chat_id")
       .notNull()
       .references(() => chats.id, { onDelete: "cascade" }),
@@ -42,7 +44,7 @@ export const messages = pgTable(
     metadata: jsonb("metadata"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("messages_chat_seq_idx").on(t.chatId, t.seq)],
+  (t) => [primaryKey({ columns: [t.chatId, t.id] }), index("messages_chat_seq_idx").on(t.chatId, t.seq)],
 );
 
 export const runs = pgTable(
@@ -54,6 +56,9 @@ export const runs = pgTable(
     chatId: text("chat_id").references(() => chats.id, { onDelete: "set null" }),
     userId: text("user_id").notNull(),
     triggerMessageId: text("trigger_message_id").notNull(),
+    // ID workflow run (Workflow SDK). Dipakai untuk reconnect stream dan
+    // mengecek apakah run yang lama benar-benar mati.
+    workflowRunId: text("workflow_run_id"),
     status: text("status", { enum: ["running", "done", "failed", "aborted"] })
       .notNull()
       .default("running"),
@@ -76,6 +81,7 @@ export const runs = pgTable(
       .where(sql`${t.status} = 'running'`),
     index("runs_user_started_idx").on(t.userId, t.startedAt),
     index("runs_started_idx").on(t.startedAt),
+    index("runs_chat_started_idx").on(t.chatId, t.startedAt),
   ],
 );
 

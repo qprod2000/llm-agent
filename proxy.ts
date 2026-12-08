@@ -27,5 +27,7 @@ export async function proxy(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  // .well-known/workflow/ WAJIB dikecualikan: itu endpoint internal Workflow
+  // SDK (queue). Jika ikut diproses proxy, eksekusi workflow bisa rusak.
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|.well-known/workflow/).*)"],
 };
