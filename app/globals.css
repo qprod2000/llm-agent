@@ -105,3 +105,42 @@ body { overflow: hidden; }
 .project-row .caret:hover { color: var(--text); }
 .chat-item.nested > a { padding-left: 28px; font-size: 14px; }
 .side-empty.nested { padding-left: 28px; }
+
+/* Halaman Storyboard (dipindahkan dari aplikasi Storyboard AI). */
+.story-title { margin: 0 0 4px; font-size: 20px; }
+.story input, .story select, .story textarea { font: inherit; background: var(--panel); color: var(--text); border: 1px solid var(--border);
+  border-radius: 8px; padding: 8px 10px; box-sizing: border-box; }
+.story textarea { width: 100%; resize: vertical; }
+.story > input, .story-setup > input { width: 100%; }
+.story button.primary, .story-settings button.primary { background: var(--accent); color: #0b1220; border-color: var(--accent); font-weight: 600; }
+.story button.link { background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; font-size: inherit; }
+.story-settings { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+.story-temp { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); flex: 1; min-width: 220px; }
+.story-temp input { flex: 1; padding: 0; }
+.story-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.story-row.small { font-size: 13px; }
+.story-row select { max-width: 100%; }
+.story .grow { flex: 1; min-width: 0; }
+.story button.wide { width: 100%; padding: 10px; }
+.story input.num { width: 70px; padding: 4px 8px; }
+.story-setup, .story-body, .story-choices { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+.story-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+@media (max-width: 600px) { .story-grid { grid-template-columns: 1fr; } }
+.story-text { font-family: Georgia, "Times New Roman", serif; font-size: 18px; line-height: 1.7; white-space: pre-wrap; }
+.story .meta { color: var(--muted); font-size: 12px; margin-top: 4px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.story-choice-made { font-style: italic; color: var(--accent); border-left: 2px solid var(--accent); padding-left: 10px; margin: 0; font-size: 14px; }
+.story button.choice { text-align: left; padding: 10px 12px; width: 100%; }
+.story button.choice:hover { border-color: var(--accent); }
+.story-box { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.story-box h3 { margin: 0; font-size: 14px; }
+.story-box summary { cursor: pointer; font-weight: 600; font-size: 14px; }
+.story-pre { font-size: 14px; line-height: 1.6; }
+.story-msg .bubble .md > :first-child, .story-pre > :first-child { margin-top: 0; }
+.story-msg .bubble .md { white-space: normal; }
+.story-error { color: #ff7b7b; font-size: 14px; }
+.story-chat { display: flex; flex-direction: column; gap: 12px; margin: 12px 0; min-height: 160px; }
+.story-msg .bubble { padding: 10px 12px; border-radius: 10px; white-space: pre-wrap; line-height: 1.6; }
+.story-msg.user .bubble { background: #22324d; margin-left: 48px; }
+.story-msg.assistant .bubble { background: var(--panel); margin-right: 48px; }
+.story-form { display: flex; flex-direction: column; gap: 8px; }
+.story-form button { padding: 10px; }

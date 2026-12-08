@@ -40,12 +40,15 @@ export function Sidebar({
   projects,
   activeChatId,
   activeProjectId,
+  activeStory,
   onMoved,
 }: {
   chats: ChatListItem[];
   projects: ProjectListItem[];
   activeChatId?: string;
   activeProjectId?: string | null;
+  /** Halaman Storyboard sedang dibuka. */
+  activeStory?: boolean;
   /** Dipanggil setelah chat dipindahkan lewat menu ⋯ (untuk refresh data). */
   onMoved?: (chatId: string, projectId: string | null) => void;
 }) {
@@ -130,6 +133,9 @@ export function Sidebar({
   return (
     <aside className="sidebar">
       <a href="/">+ Chat baru</a>
+      <Link href="/story" className={activeStory ? "active" : undefined}>
+        📖 Storyboard
+      </Link>
 
       <div className="side-head">
         <span>Proyek</span>
