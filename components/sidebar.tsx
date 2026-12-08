@@ -74,9 +74,9 @@ export function Sidebar({
   // Chat yang sudah masuk proyek tidak diulang di daftar Chat.
   const looseChats = chats.filter((c) => !c.projectId || !projectName.has(c.projectId));
 
-  function renderChat(c: ChatListItem, nested: boolean) {
+  function renderChat(c: ChatListItem) {
     return (
-      <div key={c.id} className={nested ? "chat-item nested" : "chat-item"}>
+      <div key={c.id} className="chat-item">
         <Link href={`/chat/${c.id}`} className={c.id === activeChatId ? "active" : undefined}>
           {c.title || "Tanpa judul"}
         </Link>
@@ -122,20 +122,17 @@ export function Sidebar({
       </div>
       {projects.length === 0 && <div className="side-empty">Belum ada proyek.</div>}
       {projects.map((p) => (
-        <div key={p.id}>
-          <Link href={`/project/${p.id}`} className={p.id === activeProjectId && !activeChatId ? "active" : undefined}>
-            📁 {p.name} <span className="count">{p.chatCount}</span>
-          </Link>
-          {/* Chat proyek tampil di bawah proyek yang sedang dibuka. */}
-          {p.id === activeProjectId && chats.filter((c) => c.projectId === p.id).map((c) => renderChat(c, true))}
-        </div>
+        // Chat di dalam proyek tidak dibuka di sidebar; daftarnya ada di halaman proyek.
+        <Link key={p.id} href={`/project/${p.id}`} className={p.id === activeProjectId ? "active" : undefined}>
+          📁 {p.name} <span className="count">{p.chatCount}</span>
+        </Link>
       ))}
 
       <div className="side-head">
         <span>Chat</span>
       </div>
       {looseChats.length === 0 && <div className="side-empty">Belum ada chat di luar proyek.</div>}
-      {looseChats.map((c) => renderChat(c, false))}
+      {looseChats.map((c) => renderChat(c))}
     </aside>
   );
 }
