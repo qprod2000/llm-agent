@@ -6,6 +6,7 @@
 // - gambar: diperkecil lalu dikirim ke model vision di server untuk dideskripsikan;
 // - video: beberapa frame + audio (16 kHz mono, potongan 60 detik) untuk
 //   dideskripsikan dan ditranskripsikan di server.
+// - PDF: teks diambil di browser (pdf.js); halaman hasil scan dibaca model vision.
 // Format lama (.doc, .xls, .ppt) tidak didukung: simpan ulang sebagai format baru.
 
 import JSZip from "jszip";
@@ -13,6 +14,8 @@ import JSZip from "jszip";
 export type Extracted =
   | { kind: "text"; content: string; note?: string }
   | { kind: "image"; images: string[] }
+  /** Teks per halaman; halaman tanpa teks (hasil scan) dikirim sebagai gambar di `scans`. */
+  | { kind: "pdf"; pages: (string | null)[]; scans: { page: number; image: string }[]; skipped: number }
   | { kind: "video"; images: string[]; audio: Blob[]; durationSec: number };
 
 const TEXT_EXT = /\.(txt|md|markdown|csv|tsv|json|xml|html?|ya?ml|log|ini|toml|js|jsx|ts|tsx|py|java|go|rs|sql|sh|c|cpp|h|cs|php|rb|kt|swift|css)$/i;
@@ -22,7 +25,7 @@ const VIDEO_EXT = /\.(mp4|m4v|mov|webm|mkv)$/i;
 /** Nilai atribut accept untuk input file di halaman proyek. */
 export const ACCEPT =
   ".txt,.md,.markdown,.csv,.tsv,.json,.xml,.html,.htm,.yaml,.yml,.log,.ini,.toml,.js,.jsx,.ts,.tsx,.py,.java,.go,.rs,.sql,.sh,.c,.cpp,.h,.cs,.php,.rb,.kt,.swift,.css," +
-  ".docx,.xlsx,.pptx,image/*,video/*,text/*";
+  ".docx,.xlsx,.pptx,.pdf,application/pdf,image/*,video/*,text/*";
 
 const MAX_VIDEO_FRAMES = 8;
 const MAX_AUDIO_SECONDS = 15 * 60;
@@ -35,7 +38,7 @@ export async function extractFile(file: File): Promise<Extracted> {
   if (/\.(doc|xls|ppt)$/.test(name)) {
     throw new UnsupportedFile("format lama tidak didukung; simpan ulang sebagai .docx, .xlsx, atau .pptx");
   }
-  if (name.endsWith(".pdf")) throw new UnsupportedFile("PDF belum didukung");
+  if (name.endsWith(".pdf") || file.type === "application/pdf") return await pdfParts(file);
   if (name.endsWith(".docx")) return { kind: "text", content: await docxText(file), note: "Word" };
   if (name.endsWith(".xlsx")) return { kind: "text", content: await xlsxText(file), note: "Excel" };
   if (name.endsWith(".pptx")) return { kind: "text", content: await pptxText(file), note: "PowerPoint" };
@@ -295,4 +298,61 @@ function wav(samples: Float32Array, rate: number): Blob {
     v.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);
   }
   return new Blob([buf], { type: "audio/wav" });
+}
+
+/* --------------------------------- PDF --------------------------------- */
+
+/** Halaman hasil scan maksimum yang dibaca model vision per PDF. */
+export const MAX_SCAN_PAGES = 24;
+
+async function pdfParts(file: File): Promise<Extracted> {
+  const pdfjs = await import("pdfjs-dist");
+  if (!pdfjs.GlobalWorkerOptions.workerPort) {
+    pdfjs.GlobalWorkerOptions.workerPort = new Worker(new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url), {
+      type: "module",
+    });
+  }
+  const task = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) });
+  let doc;
+  try {
+    doc = await task.promise;
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : "";
+    throw new UnsupportedFile(/password/i.test(msg) ? "PDF dikunci kata sandi" : "PDF rusak atau tidak bisa dibuka");
+  }
+  try {
+    const pages: (string | null)[] = [];
+    const scans: { page: number; image: string }[] = [];
+    let skipped = 0;
+    for (let n = 1; n <= doc.numPages; n++) {
+      const page = await doc.getPage(n);
+      const content = await page.getTextContent();
+      let text = "";
+      for (const item of content.items) {
+        if (!("str" in item)) continue;
+        text += item.str + (item.hasEOL ? "\n" : "");
+      }
+      text = tidy(text);
+      if (text.replace(/\s/g, "").length >= 30) {
+        pages.push(text);
+      } else if (scans.length < MAX_SCAN_PAGES) {
+        // Halaman tanpa lapisan teks: render jadi gambar untuk dibaca model vision.
+        const base = page.getViewport({ scale: 1 });
+        const viewport = page.getViewport({ scale: Math.min(2, 1400 / Math.max(base.width, base.height)) });
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.ceil(viewport.width);
+        canvas.height = Math.ceil(viewport.height);
+        await page.render({ canvas, viewport }).promise;
+        scans.push({ page: n, image: canvas.toDataURL("image/jpeg", 0.8) });
+        pages.push(null);
+      } else {
+        skipped++;
+        pages.push(text || null);
+      }
+      page.cleanup();
+    }
+    return { kind: "pdf", pages, scans, skipped };
+  } finally {
+    void task.destroy();
+  }
 }

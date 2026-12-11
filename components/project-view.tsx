@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { moveChat, Sidebar, useSidebarData } from "@/components/sidebar";
-import { ACCEPT, extractFile, UnsupportedFile } from "@/lib/file-extract";
+import { ACCEPT, extractFile, MAX_SCAN_PAGES, UnsupportedFile } from "@/lib/file-extract";
 
 type Project = {
   id: string;
@@ -32,6 +32,7 @@ function fileIcon(name: string) {
   if (n.endsWith(".docx")) return "📝";
   if (n.endsWith(".xlsx")) return "📊";
   if (n.endsWith(".pptx")) return "📽️";
+  if (n.endsWith(".pdf")) return "📕";
   return "📄";
 }
 
@@ -171,7 +172,12 @@ export function ProjectView({
   // Mengembalikan pesan error, atau null bila berhasil.
   async function uploadOne(file: File): Promise<string | null> {
     setUploadStatus(`${file.name}: membaca file…`);
-    const data = await extractFile(file);
+    let data = await extractFile(file);
+    if (data.kind === "pdf") {
+      const text = await pdfText(file.name, data);
+      if (typeof text !== "string") return text.error;
+      data = { kind: "text", content: text };
+    }
     let res: Response;
     if (data.kind === "text") {
       if (!data.content.trim()) return "tidak ada teks yang bisa dibaca";
@@ -212,6 +218,36 @@ export function ProjectView({
     const chars = out.chars ?? (data.kind === "text" ? data.content.length : 0);
     setFiles((prev) => [...prev, { id: out.file.id, name: file.name, chars }]);
     return null;
+  }
+
+  // Gabungkan teks PDF; halaman hasil scan dibaca AI per kelompok 6 halaman.
+  async function pdfText(
+    name: string,
+    data: { pages: (string | null)[]; scans: { page: number; image: string }[]; skipped: number },
+  ): Promise<string | { error: string }> {
+    const ocr = new Map<number, string>();
+    const groups: { page: number; image: string }[][] = [];
+    for (let i = 0; i < data.scans.length; i += 6) groups.push(data.scans.slice(i, i + 6));
+    for (const [i, g] of groups.entries()) {
+      setUploadStatus(`${name}: AI membaca halaman hasil scan ${i + 1}/${groups.length}…`);
+      const res = await fetch(`/api/projects/${project.id}/files/media`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name, kind: "pdf", images: g.map((x) => x.image), pages: g.map((x) => x.page) }),
+      });
+      if (!res.ok) return { error: await errorOf(res, "halaman hasil scan gagal dibaca") };
+      const { text } = (await res.json()) as { text: string };
+      ocr.set(g[0].page, `[Halaman ${g[0].page}–${g[g.length - 1].page}: hasil scan, dibaca AI]\n${text}`);
+    }
+    const parts: string[] = [];
+    data.pages.forEach((t, i) => {
+      const n = i + 1;
+      if (t) parts.push(`## Halaman ${n}\n${t}`);
+      else if (ocr.has(n)) parts.push(ocr.get(n)!);
+    });
+    if (data.skipped > 0) parts.push(`[${data.skipped} halaman hasil scan lain tidak dibaca: batas ${MAX_SCAN_PAGES} halaman per PDF]`);
+    const content = parts.join("\n\n").trim();
+    return content || { error: "tidak ada teks yang bisa dibaca" };
   }
 
   async function removeFile(fileId: string) {
@@ -301,8 +337,8 @@ export function ProjectView({
             <h3>Pengetahuan proyek</h3>
             <p className="hint">
               File yang isinya ikut di setiap pesan chat proyek ini: teks dan kode, Word (.docx), Excel (.xlsx),
-              PowerPoint (.pptx), gambar, dan video. Gambar dan video dibaca AI sekali saat diunggah, lalu yang disimpan
-              adalah deskripsinya (video: juga transkrip suaranya). Terpakai {fmt(used)} /{" "}
+              PowerPoint (.pptx), PDF, gambar, dan video. Gambar dan video dibaca AI sekali saat diunggah, lalu yang disimpan
+              adalah deskripsinya (video: juga transkrip suaranya; PDF hasil scan: teks hasil bacaan AI). Terpakai {fmt(used)} /{" "}
               {fmt(knowledgeMaxChars)} karakter (≈ {tokens(used)} token per pesan).
             </p>
             <div className="meter">
