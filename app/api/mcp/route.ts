@@ -10,9 +10,7 @@ export const maxDuration = 60;
 // Service Auth agar klien MCP tidak diarahkan ke halaman login.
 // Klien menyambung ke: https://<domain>/api/mcp dengan header
 //   Authorization: Bearer <MCP_AUTH_TOKEN>
-// atau, untuk klien yang hanya bisa mengisi URL (custom connector claude.ai):
-//   https://<domain>/api/mcp?key=<MCP_AUTH_TOKEN>
-// URL lengkap itu rahasia, sama seperti tokennya. Aplikasi tidak mencatat URL.
+// (custom connector claude.ai: Sign-in method "API key", Send as Authorization: Bearer).
 
 const SUPPORTED_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const SERVER_INFO = { name: "aichat-mcp", version: "0.2.0" };
@@ -48,8 +46,7 @@ function sameToken(provided: string, token: string): boolean {
 function isAuthorized(req: Request, token: string): boolean {
   const header = req.headers.get("authorization") ?? "";
   const bearer = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
-  const key = new URL(req.url).searchParams.get("key")?.trim() ?? "";
-  return sameToken(bearer, token) || sameToken(key, token);
+  return sameToken(bearer, token);
 }
 
 async function handleRequest(msg: RpcMessage) {
