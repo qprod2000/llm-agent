@@ -6,6 +6,7 @@
 
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
+import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import { Sidebar, useSidebarData } from "@/components/sidebar";
 import {
@@ -158,6 +159,15 @@ async function streamStory({ body, settings, signal, onDelta }: StreamArgs) {
     throw err;
   }
   return { text: full, model };
+}
+
+
+// Model kadang memisahkan bagian storyboard hanya dengan satu baris baru.
+// Label tebal ("**Dialog:**") dan judul adegan diberi baris kosong di depannya
+// supaya keluar dari daftar sebelumnya, lalu baris baru tunggal ditampilkan apa adanya.
+const SB_PLUGINS = [remarkGfm, remarkBreaks];
+function formatStoryboard(md: string) {
+  return md.replace(/\n(?=[ \t]*(?:\*\*[^*\n]{1,60}?\*\*\s*:|\*\*[^*\n]{1,60}?:\*\*|#{1,6} |\*\*ADEGAN))/gi, "\n\n");
 }
 
 /* ------------------------------------------------------------------ */
@@ -757,7 +767,7 @@ function StoryView({ settings }: { settings: Settings }) {
             <section className="story-box">
               <p className="hint">Menyusun storyboard…</p>
               <div className="story-pre md">
-                <ReactMarkdown remarkPlugins={[remarkGfm]}>{live.text}</ReactMarkdown>
+                <ReactMarkdown remarkPlugins={SB_PLUGINS}>{formatStoryboard(live.text)}</ReactMarkdown>
               </div>
             </section>
           )}
@@ -768,7 +778,7 @@ function StoryView({ settings }: { settings: Settings }) {
                 Storyboard bagian {b.from} sampai {b.to}
               </summary>
               <div className="story-pre md">
-                <ReactMarkdown remarkPlugins={[remarkGfm]}>{b.content}</ReactMarkdown>
+                <ReactMarkdown remarkPlugins={SB_PLUGINS}>{formatStoryboard(b.content)}</ReactMarkdown>
               </div>
               <div className="meta">
                 <span>Dijawab oleh {b.model || "-"}</span>
