@@ -564,6 +564,25 @@ function StoryView({ settings }: { settings: Settings }) {
     setActiveId("");
   };
 
+  // Kembali ke formulir awal tanpa menghapus cerita yang sudah ada.
+  const newStory = () => {
+    if (busyRef.current) return;
+    setActiveId("");
+    setSetup(EMPTY_SETUP);
+    setAction("");
+    setSbFrom("");
+    setSbTo("");
+    setError("");
+  };
+
+  const jumpToEnd = () => bottomRef.current?.scrollIntoView?.({ behavior: "smooth" });
+
+  // Cerita yang sudah tamat tetap bisa dilanjutkan.
+  const continueStory = () => {
+    const t = action.trim() || "Lanjutkan cerita ini dari bagian terakhir; ceritanya belum selesai.";
+    choose(t);
+  };
+
   const randomize = () => setSetup((s) => ({ ...s, genre: pick(GENRES), nada: pick(TONES), latar: pick(LATARS) }));
 
   const busy = !!loading;
@@ -571,7 +590,7 @@ function StoryView({ settings }: { settings: Settings }) {
 
   return (
     <>
-      <div className="story-row">
+      <div className="story-row story-toolbar">
         <select
           value={activeId}
           onChange={(e) => {
@@ -590,6 +609,14 @@ function StoryView({ settings }: { settings: Settings }) {
             </option>
           ))}
         </select>
+        <button type="button" onClick={newStory} disabled={busy || !active}>
+          Cerita baru
+        </button>
+        {hasStarted && (
+          <button type="button" onClick={jumpToEnd}>
+            Lanjutkan ↓
+          </button>
+        )}
         {active && hasStarted && (
           <button
             type="button"
@@ -691,79 +718,6 @@ function StoryView({ settings }: { settings: Settings }) {
           })}
 
           {live?.kind === "story" && <div className="story-text">{storyLive || "…"}</div>}
-          {loading === "story" && !live && <p className="hint">Menyusun cerita…</p>}
-          {loading === "choices" && <p className="hint">Menyusun pilihan…</p>}
-
-          {!busy && lastTurn?.role === "assistant" && lastPart && (
-            <div className="story-choices">
-              {lastPart.ended ? (
-                <p className="hint">
-                  Cerita tamat. Kamu bisa menjadikannya storyboard di bawah, mengunduhnya, atau memulai cerita baru.
-                </p>
-              ) : (
-                <>
-                  {lastPart.choices && lastPart.choices.length > 0 ? (
-                    lastPart.choices.map((c, i) => (
-                      <button key={i} type="button" className="choice" onClick={() => choose(c)}>
-                        {c}
-                      </button>
-                    ))
-                  ) : (
-                    <p className="hint">Belum ada pilihan aksi. Tekan Pilihan lain, atau tulis aksimu sendiri.</p>
-                  )}
-                  <form
-                    className="story-row"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      choose(action);
-                    }}
-                  >
-                    <input
-                      className="grow"
-                      value={action}
-                      onChange={(e) => setAction(e.target.value)}
-                      placeholder="Atau tulis aksimu sendiri…"
-                      maxLength={500}
-                    />
-                    <button type="submit" className="primary">
-                      Kirim
-                    </button>
-                  </form>
-                </>
-              )}
-            </div>
-          )}
-
-          {busy && (
-            <button type="button" className="wide" onClick={() => abortRef.current?.abort()}>
-              Berhenti
-            </button>
-          )}
-
-          {lastTurn?.role === "assistant" && lastPart && (
-            <div className="story-row small">
-              <button type="button" onClick={regenerate} disabled={busy}>
-                Ulangi bagian ini
-              </button>
-              {!lastPart.ended && (
-                <button type="button" onClick={moreChoices} disabled={busy}>
-                  Pilihan lain
-                </button>
-              )}
-              <button type="button" onClick={polish} disabled={busy}>
-                Rapikan bahasa
-              </button>
-              <button type="button" onClick={undo} disabled={busy}>
-                Kembali satu langkah
-              </button>
-              {!lastPart.ended && (
-                <button type="button" onClick={endStory} disabled={busy}>
-                  Akhiri cerita
-                </button>
-              )}
-            </div>
-          )}
-
           {lastTurn?.role === "assistant" && (
             <section className="story-box">
               <h3>Jadikan storyboard</h3>
@@ -843,6 +797,114 @@ function StoryView({ settings }: { settings: Settings }) {
               </div>
             </details>
           ))}
+          {loading === "story" && !live && <p className="hint">Menyusun cerita…</p>}
+          {loading === "choices" && <p className="hint">Menyusun pilihan…</p>}
+
+          {!busy && lastTurn?.role === "assistant" && lastPart && (
+            <div className="story-choices">
+              {lastPart.ended ? (
+                <>
+                  <p className="hint">
+                    Cerita tamat. Kamu bisa menjadikannya storyboard, mengunduhnya, memulai cerita baru, atau
+                    melanjutkannya.
+                  </p>
+                  <form
+                    className="story-row"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      continueStory();
+                    }}
+                  >
+                    <input
+                      className="grow"
+                      value={action}
+                      onChange={(e) => setAction(e.target.value)}
+                      placeholder="Arah kelanjutan (opsional)…"
+                      maxLength={500}
+                    />
+                    <button type="submit" className="primary">
+                      Lanjutkan cerita
+                    </button>
+                  </form>
+                </>
+              ) : (
+                <>
+                  {lastPart.choices && lastPart.choices.length > 0 ? (
+                    lastPart.choices.map((c, i) => (
+                      <button key={i} type="button" className="choice" onClick={() => choose(c)}>
+                        {c}
+                      </button>
+                    ))
+                  ) : (
+                    <p className="hint">Belum ada pilihan aksi. Tekan Pilihan lain, atau tulis aksimu sendiri.</p>
+                  )}
+                  <form
+                    className="story-row"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      choose(action);
+                    }}
+                  >
+                    <input
+                      className="grow"
+                      value={action}
+                      onChange={(e) => setAction(e.target.value)}
+                      placeholder="Atau tulis aksimu sendiri…"
+                      maxLength={500}
+                    />
+                    <button type="submit" className="primary">
+                      Kirim
+                    </button>
+                  </form>
+                </>
+              )}
+            </div>
+          )}
+
+          {!busy && lastTurn?.role === "user" && (
+            <div className="story-choices">
+              <p className="hint">Bagian berikutnya belum terbentuk (mungkin terputus). Coba lagi atau kembali satu langkah.</p>
+              <div className="story-row small">
+                <button type="button" className="primary" onClick={regenerate}>
+                  Coba lagi
+                </button>
+                <button type="button" onClick={undo}>
+                  Kembali satu langkah
+                </button>
+              </div>
+            </div>
+          )}
+
+          {busy && (
+            <button type="button" className="wide" onClick={() => abortRef.current?.abort()}>
+              Berhenti
+            </button>
+          )}
+
+          {lastTurn?.role === "assistant" && lastPart && (
+            <div className="story-row small">
+              <button type="button" onClick={regenerate} disabled={busy}>
+                Ulangi bagian ini
+              </button>
+              {!lastPart.ended && (
+                <button type="button" onClick={moreChoices} disabled={busy}>
+                  Pilihan lain
+                </button>
+              )}
+              <button type="button" onClick={polish} disabled={busy}>
+                Rapikan bahasa
+              </button>
+              <button type="button" onClick={undo} disabled={busy}>
+                Kembali satu langkah
+              </button>
+              {!lastPart.ended && (
+                <button type="button" onClick={endStory} disabled={busy}>
+                  Akhiri cerita
+                </button>
+              )}
+            </div>
+          )}
+
         </div>
       )}
 
