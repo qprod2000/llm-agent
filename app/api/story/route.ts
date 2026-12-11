@@ -113,11 +113,11 @@ export async function POST(req: Request) {
         status = req.signal.aborted ? "aborted" : "failed";
         error = (e instanceof Error ? e.message : String(e)).slice(0, 500);
         if (status === "failed") send({ error: { message: error } });
-      } finally {
-        controller.close();
       }
 
-      // Catat pemakaian token (juga untuk jawaban yang terputus).
+      // Catat pemakaian token (juga untuk jawaban yang terputus) SEBELUM stream
+      // ditutup: di Vercel fungsi bisa dihentikan begitu respons selesai, jadi
+      // kode setelah close() belum tentu sempat jalan. [DONE] sudah terkirim.
       const usage = await Promise.resolve(result.totalUsage).catch(() => null);
       const input = usage?.inputTokens ?? 0;
       const output = usage?.outputTokens ?? 0;
@@ -144,6 +144,11 @@ export async function POST(req: Request) {
       (status === "failed" ? console.error : console.log)(
         `[story_run] ${JSON.stringify({ userId, preset: preset.id, mode, status, model: modelServed, inputTokens: input, outputTokens: output, durationMs: Date.now() - startedAt.getTime(), ...(error ? { error } : {}) })}`,
       );
+      try {
+        controller.close();
+      } catch {
+        // Stream sudah dibatalkan client.
+      }
     },
   });
 
