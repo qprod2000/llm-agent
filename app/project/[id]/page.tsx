@@ -28,6 +28,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
       initialFiles={files.map((f) => ({ id: f.id, name: f.name, chars: f.chars }))}
       chats={chats.map((c) => ({ id: c.id, title: c.title, updatedAt: c.updatedAt.toISOString() }))}
       knowledgeMaxChars={env.projectKnowledgeMaxChars}
+      contextMaxChars={env.projectContextMaxChars}
       memoryMaxChars={env.projectMemoryMaxChars}
     />
   );

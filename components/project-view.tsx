@@ -45,12 +45,14 @@ export function ProjectView({
   initialFiles,
   chats: initialChats,
   knowledgeMaxChars,
+  contextMaxChars,
   memoryMaxChars,
 }: {
   project: Project;
   initialFiles: FileItem[];
   chats: ChatItem[];
   knowledgeMaxChars: number;
+  contextMaxChars: number;
   memoryMaxChars: number;
 }) {
   const router = useRouter();
@@ -336,10 +338,13 @@ export function ProjectView({
           <section>
             <h3>Pengetahuan proyek</h3>
             <p className="hint">
-              File yang isinya ikut di setiap pesan chat proyek ini: teks dan kode, Word (.docx), Excel (.xlsx),
+              File yang menjadi pengetahuan chat proyek ini: teks dan kode, Word (.docx), Excel (.xlsx),
               PowerPoint (.pptx), PDF, gambar, dan video. Gambar dan video dibaca AI sekali saat diunggah, lalu yang disimpan
               adalah deskripsinya (video: juga transkrip suaranya; PDF hasil scan: teks hasil bacaan AI). Terpakai {fmt(used)} /{" "}
-              {fmt(knowledgeMaxChars)} karakter (≈ {tokens(used)} token per pesan).
+              {fmt(knowledgeMaxChars)} karakter.{" "}
+              {used <= contextMaxChars
+                ? `Semua isinya ikut di setiap pesan (≈ ${tokens(used)} token per pesan).`
+                : `Lebih dari ${fmt(contextMaxChars)} karakter, jadi setiap pesan hanya membawa bagian yang paling relevan dengan pertanyaan (≈ ${tokens(contextMaxChars)} token per pesan). Sebut topik, nama dokumen, atau halaman agar bagian yang tepat ikut terkirim.`}
             </p>
             <div className="meter">
               <div style={{ width: `${Math.min(100, (used / knowledgeMaxChars) * 100)}%` }} />

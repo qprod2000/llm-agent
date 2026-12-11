@@ -95,7 +95,11 @@ export async function POST(req: Request) {
     projectId = parsed.data.projectId;
     await db().update(chats).set({ projectId }).where(eq(chats.id, chatId));
   }
-  const context = projectId ? await projectContext(projectId) : "";
+  // Pesan terakhir user dipakai untuk memilih kutipan pengetahuan proyek yang relevan.
+  const query = userMessage
+    ? userMessage.parts.map((p) => (p.type === "text" ? p.text : "")).join(" ")
+    : (chat.title ?? "");
+  const context = projectId ? await projectContext(projectId, query) : "";
   const systemPrompt = context ? `${cfg.systemPrompt}\n\n${context}` : cfg.systemPrompt;
   const best = cfg.best
     ? {
