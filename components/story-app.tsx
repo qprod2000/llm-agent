@@ -165,7 +165,19 @@ async function streamStory({ body, settings, signal, onDelta }: StreamArgs) {
 // Model kadang memisahkan bagian storyboard hanya dengan satu baris baru.
 // Label tebal ("**Dialog:**") dan judul adegan diberi baris kosong di depannya
 // supaya keluar dari daftar sebelumnya, lalu baris baru tunggal ditampilkan apa adanya.
-const SB_PLUGINS = [remarkGfm, remarkBreaks];
+// Model sering menulis <br> di sel tabel; ubah jadi baris baru sungguhan (HTML lain tetap tidak dirender).
+type MdNode = { type: string; value?: string; children?: MdNode[] };
+function remarkHtmlBreaks() {
+  const walk = (node: MdNode) => {
+    if (!node.children) return;
+    node.children = node.children.map((c) =>
+      c.type === "html" && /^<br\s*\/?>$/i.test(c.value?.trim() ?? "") ? { type: "break" } : c,
+    );
+    node.children.forEach(walk);
+  };
+  return (tree: MdNode) => walk(tree);
+}
+const SB_PLUGINS = [remarkGfm, remarkBreaks, remarkHtmlBreaks];
 function formatStoryboard(md: string) {
   return md.replace(/\n(?=[ \t]*(?:\*\*[^*\n]{1,60}?\*\*\s*:|\*\*[^*\n]{1,60}?:\*\*|#{1,6} |\*\*ADEGAN))/gi, "\n\n");
 }
@@ -728,41 +740,6 @@ function StoryView({ settings }: { settings: Settings }) {
           })}
 
           {live?.kind === "story" && <div className="story-text">{storyLive || "…"}</div>}
-          {lastTurn?.role === "assistant" && (
-            <section className="story-box">
-              <h3>Jadikan storyboard</h3>
-              <p className="hint">
-                Pilih bagian cerita yang diubah (ada {parts.length} bagian). Sebaiknya 2 sampai 4 bagian sekali jalan
-                agar hasilnya tidak terpotong.
-              </p>
-              <div className="story-row small">
-                dari bagian
-                <input
-                  type="number"
-                  min="1"
-                  max={parts.length}
-                  value={sbFrom}
-                  onChange={(e) => setSbFrom(e.target.value)}
-                  placeholder={defFrom}
-                  className="num"
-                />
-                sampai
-                <input
-                  type="number"
-                  min="1"
-                  max={parts.length}
-                  value={sbTo}
-                  onChange={(e) => setSbTo(e.target.value)}
-                  placeholder={defTo}
-                  className="num"
-                />
-                <button type="button" className="primary" onClick={makeStoryboard} disabled={busy}>
-                  Buat storyboard
-                </button>
-              </div>
-            </section>
-          )}
-
           {live?.kind === "storyboard" && (
             <section className="story-box">
               <p className="hint">Menyusun storyboard…</p>
@@ -915,6 +892,41 @@ function StoryView({ settings }: { settings: Settings }) {
             </div>
           )}
 
+
+          {lastTurn?.role === "assistant" && (
+            <section className="story-box">
+              <h3>Jadikan storyboard</h3>
+              <p className="hint">
+                Pilih bagian cerita yang diubah (ada {parts.length} bagian). Sebaiknya 2 sampai 4 bagian sekali jalan
+                agar hasilnya tidak terpotong.
+              </p>
+              <div className="story-row small">
+                dari bagian
+                <input
+                  type="number"
+                  min="1"
+                  max={parts.length}
+                  value={sbFrom}
+                  onChange={(e) => setSbFrom(e.target.value)}
+                  placeholder={defFrom}
+                  className="num"
+                />
+                sampai
+                <input
+                  type="number"
+                  min="1"
+                  max={parts.length}
+                  value={sbTo}
+                  onChange={(e) => setSbTo(e.target.value)}
+                  placeholder={defTo}
+                  className="num"
+                />
+                <button type="button" className="primary" onClick={makeStoryboard} disabled={busy}>
+                  Buat storyboard
+                </button>
+              </div>
+            </section>
+          )}
         </div>
       )}
 
