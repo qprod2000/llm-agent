@@ -100,7 +100,7 @@ Buat proyek dari sidebar (**Proyek → + Baru**). Di halaman proyek:
 
 - **Instruksi proyek**: selalu ikut di system prompt semua chat proyek itu.
 - **Memori proyek**: setelah setiap jawaban di chat proyek, model (dari mode chat yang sama) menggabungkan memori lama dengan percakapan terbaru. Chat baru di proyek itu langsung membawa memori ini. Bisa diedit atau dikosongkan; panjangnya dibatasi `PROJECT_MEMORY_MAX_CHARS` (default 4000). Update memori adalah satu panggilan model tambahan per jawaban, dicatat di log `[project_memory]` dan dihitung ke kuota harian.
-- **Pengetahuan proyek**: file teks (txt, md, csv, json, kode). Isinya ikut di **setiap** pesan, jadi totalnya dibatasi `PROJECT_KNOWLEDGE_MAX_CHARS` (default 60000 karakter, sekitar 15 ribu token per pesan). PDF dan docx belum didukung.
+- **Pengetahuan proyek**: file teks dan kode, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), gambar, dan video. Teks dokumen Office diambil di browser (`lib/file-extract.ts`). Gambar dan video dibaca sekali saat diunggah oleh model vision (`LLM_MODELS_VISION`, default `venice:deepseek-v4-1-flash`); audio video ditranskripsi lewat Venice (`VENICE_ASR_MODEL`, default `openai/whisper-large-v3`, maks. 15 menit). Yang disimpan hanya teks deskripsi/transkrip (`lib/media.ts`), dan token-nya ikut kuota. Isi semua file ikut di **setiap** pesan, jadi totalnya dibatasi `PROJECT_KNOWLEDGE_MAX_CHARS` (default 60000 karakter, sekitar 15 ribu token per pesan). PDF dan format lama (.doc, .xls, .ppt) belum didukung.
 - Chat lama bisa dipindahkan ke/dari proyek lewat pemilih di atas halaman chat. Menghapus proyek tidak menghapus chat-nya.
 
 ## Login dengan Cloudflare Access

@@ -25,6 +25,10 @@ export const env = {
   modelsStory: list("LLM_MODELS_STORY"),
   /** Juri mode "best" (urut fallback). Kosong = LLM_MODELS. */
   judgeModels: list("LLM_JUDGE_MODELS"),
+  /** Model vision untuk mendeskripsikan gambar/video yang diunggah ke proyek (urut fallback). */
+  visionModels: list("LLM_MODELS_VISION").length > 0 ? list("LLM_MODELS_VISION") : ["venice:deepseek-v4-1-flash"],
+  /** Model transkripsi audio Venice untuk video yang diunggah ke proyek. */
+  asrModel: process.env.VENICE_ASR_MODEL || "openai/whisper-large-v3",
   /** Batas waktu tiap calon mode "best"; calon yang lewat dipakai bila sudah cukup panjang. */
   bestCandidateTimeoutMs: int("BEST_CANDIDATE_TIMEOUT_SECONDS", 45) * 1000,
   maxSteps: int("MAX_STEPS", 6),

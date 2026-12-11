@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { moveChat, Sidebar, useSidebarData } from "@/components/sidebar";
+import { ACCEPT, extractFile, UnsupportedFile } from "@/lib/file-extract";
 
 type Project = {
   id: string;
@@ -19,6 +20,20 @@ type ChatItem = { id: string; title: string | null; updatedAt: string };
 const fmt = (n: number) => n.toLocaleString("id-ID");
 // Perkiraan kasar: ~4 karakter per token.
 const tokens = (chars: number) => fmt(Math.ceil(chars / 4));
+
+function fmtTime(sec: number) {
+  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+}
+
+function fileIcon(name: string) {
+  const n = name.toLowerCase();
+  if (/\.(png|jpe?g|webp|gif|bmp|heic|heif|avif)$/.test(n)) return "🖼️";
+  if (/\.(mp4|m4v|mov|webm|mkv)$/.test(n)) return "🎬";
+  if (n.endsWith(".docx")) return "📝";
+  if (n.endsWith(".xlsx")) return "📊";
+  if (n.endsWith(".pptx")) return "📽️";
+  return "📄";
+}
 
 async function errorOf(res: Response, fallback: string) {
   return ((await res.json().catch(() => ({}))) as { error?: string }).error ?? fallback;
@@ -46,6 +61,8 @@ export function ProjectView({
   const [saved, setSaved] = useState(project);
   const [files, setFiles] = useState(initialFiles);
   const [status, setStatus] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [uploadStatus, setUploadStatus] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [chats, setChats] = useState(initialChats);
   const [pick, setPick] = useState("");
@@ -136,23 +153,65 @@ export function ProjectView({
 
   async function upload(list: FileList | null) {
     if (!list) return;
-    setBusy(true);
-    setStatus(null);
+    setUploading(true);
+    setUploadStatus(null);
     for (const file of Array.from(list)) {
-      const content = await file.text();
-      const res = await fetch(`/api/projects/${project.id}/files`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name: file.name, content }),
-      });
-      if (!res.ok) {
-        setStatus(`${file.name}: ${await errorOf(res, "gagal diunggah")}`);
+      const err = await uploadOne(file).catch((e: unknown) =>
+        e instanceof UnsupportedFile ? e.message : `gagal diproses (${e instanceof Error ? e.message : "error"})`,
+      );
+      if (err) {
+        setUploadStatus(`${file.name}: ${err}`);
         break;
       }
-      const { file: f } = (await res.json()) as { file: { id: string } };
-      setFiles((prev) => [...prev, { id: f.id, name: file.name, chars: content.length }]);
+      setUploadStatus(null);
     }
-    setBusy(false);
+    setUploading(false);
+  }
+
+  // Mengembalikan pesan error, atau null bila berhasil.
+  async function uploadOne(file: File): Promise<string | null> {
+    setUploadStatus(`${file.name}: membaca file…`);
+    const data = await extractFile(file);
+    let res: Response;
+    if (data.kind === "text") {
+      if (!data.content.trim()) return "tidak ada teks yang bisa dibaca";
+      res = await fetch(`/api/projects/${project.id}/files`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: file.name, content: data.content }),
+      });
+    } else {
+      let transcript = "";
+      if (data.kind === "video") {
+        for (const [i, chunk] of data.audio.entries()) {
+          setUploadStatus(`${file.name}: mentranskripsi audio ${i + 1}/${data.audio.length}…`);
+          const t = await fetch(`/api/projects/${project.id}/files/transcribe`, {
+            method: "POST",
+            headers: { "content-type": "audio/wav" },
+            body: chunk,
+          });
+          if (!t.ok) return errorOf(t, "transkripsi audio gagal");
+          const { text } = (await t.json()) as { text: string };
+          if (text) transcript += (transcript ? "\n" : "") + `[${fmtTime(i * 60)}] ${text}`;
+        }
+      }
+      setUploadStatus(`${file.name}: AI sedang membaca ${data.kind === "image" ? "gambar" : "video"}…`);
+      res = await fetch(`/api/projects/${project.id}/files/media`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name: file.name,
+          kind: data.kind,
+          images: data.images,
+          ...(data.kind === "video" ? { transcript, durationSec: data.durationSec } : {}),
+        }),
+      });
+    }
+    if (!res.ok) return errorOf(res, "gagal diunggah");
+    const out = (await res.json()) as { file: { id: string }; chars?: number };
+    const chars = out.chars ?? (data.kind === "text" ? data.content.length : 0);
+    setFiles((prev) => [...prev, { id: out.file.id, name: file.name, chars }]);
+    return null;
   }
 
   async function removeFile(fileId: string) {
@@ -241,7 +300,9 @@ export function ProjectView({
           <section>
             <h3>Pengetahuan proyek</h3>
             <p className="hint">
-              File teks (txt, md, csv, json, kode) yang isinya ikut di setiap pesan chat proyek ini. Terpakai {fmt(used)} /{" "}
+              File yang isinya ikut di setiap pesan chat proyek ini: teks dan kode, Word (.docx), Excel (.xlsx),
+              PowerPoint (.pptx), gambar, dan video. Gambar dan video dibaca AI sekali saat diunggah, lalu yang disimpan
+              adalah deskripsinya (video: juga transkrip suaranya). Terpakai {fmt(used)} /{" "}
               {fmt(knowledgeMaxChars)} karakter (≈ {tokens(used)} token per pesan).
             </p>
             <div className="meter">
@@ -250,7 +311,9 @@ export function ProjectView({
             <ul className="file-list">
               {files.map((f) => (
                 <li key={f.id}>
-                  <span>📄 {f.name}</span>
+                  <span>
+                    {fileIcon(f.name)} {f.name}
+                  </span>
                   <span className="hint">{fmt(f.chars)} karakter</span>
                   <button type="button" onClick={() => void removeFile(f.id)}>
                     Hapus
@@ -263,14 +326,15 @@ export function ProjectView({
               <input
                 type="file"
                 multiple
-                accept=".txt,.md,.markdown,.csv,.json,.xml,.html,.yaml,.yml,.log,.js,.ts,.tsx,.py,.java,.go,.rs,.sql,text/*"
+                accept={ACCEPT}
                 onChange={(e) => {
                   void upload(e.target.files);
                   e.target.value = "";
                 }}
-                disabled={busy}
+                disabled={uploading}
               />
             </label>
+            {uploadStatus && <p className="hint">{uploadStatus}</p>}
           </section>
 
           <section>
