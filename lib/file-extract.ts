@@ -15,7 +15,7 @@ export type Extracted =
   | { kind: "text"; content: string; note?: string }
   | { kind: "image"; images: string[] }
   /** Teks per halaman; halaman tanpa teks (hasil scan) dikirim sebagai gambar di `scans`. */
-  | { kind: "pdf"; pages: (string | null)[]; scans: { page: number; image: string }[]; skipped: number }
+  | { kind: "pdf"; pages: (string | null)[]; scans: { page: number; image: string }[]; skipped: number; blank: number }
   | { kind: "video"; images: string[]; audio: Blob[]; durationSec: number };
 
 const TEXT_EXT = /\.(txt|md|markdown|csv|tsv|json|xml|html?|ya?ml|log|ini|toml|js|jsx|ts|tsx|py|java|go|rs|sql|sh|c|cpp|h|cs|php|rb|kt|swift|css)$/i;
@@ -324,6 +324,7 @@ async function pdfParts(file: File): Promise<Extracted> {
     const pages: (string | null)[] = [];
     const scans: { page: number; image: string }[] = [];
     let skipped = 0;
+    let blank = 0;
     for (let n = 1; n <= doc.numPages; n++) {
       const page = await doc.getPage(n);
       const content = await page.getTextContent();
@@ -343,16 +344,40 @@ async function pdfParts(file: File): Promise<Extracted> {
         canvas.width = Math.ceil(viewport.width);
         canvas.height = Math.ceil(viewport.height);
         await page.render({ canvas, viewport }).promise;
-        scans.push({ page: n, image: canvas.toDataURL("image/jpeg", 0.8) });
-        pages.push(null);
+        if (isBlank(canvas)) {
+          // Halaman putih (mis. sisa halaman di akhir PDF hasil cetak browser): tidak perlu dibaca AI.
+          blank++;
+          pages.push(null);
+        } else {
+          scans.push({ page: n, image: canvas.toDataURL("image/jpeg", 0.8) });
+          pages.push(null);
+        }
       } else {
         skipped++;
         pages.push(text || null);
       }
       page.cleanup();
     }
-    return { kind: "pdf", pages, scans, skipped };
+    return { kind: "pdf", pages, scans, skipped, blank };
   } finally {
     void task.destroy();
   }
+}
+
+/** Halaman (hampir) kosong: kurang dari 0,3% piksel yang tidak putih. */
+function isBlank(canvas: HTMLCanvasElement): boolean {
+  const w = 200;
+  const h = Math.max(1, Math.round((canvas.height / canvas.width) * w));
+  const small = document.createElement("canvas");
+  small.width = w;
+  small.height = h;
+  const ctx = small.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return false;
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, w, h);
+  ctx.drawImage(canvas, 0, 0, w, h);
+  const px = ctx.getImageData(0, 0, w, h).data;
+  let ink = 0;
+  for (let i = 0; i < px.length; i += 4) if (px[i] < 230 || px[i + 1] < 230 || px[i + 2] < 230) ink++;
+  return ink / (w * h) < 0.003;
 }

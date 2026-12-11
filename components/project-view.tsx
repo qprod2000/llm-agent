@@ -225,7 +225,7 @@ export function ProjectView({
   // Gabungkan teks PDF; halaman hasil scan dibaca AI per kelompok 6 halaman.
   async function pdfText(
     name: string,
-    data: { pages: (string | null)[]; scans: { page: number; image: string }[]; skipped: number },
+    data: { pages: (string | null)[]; scans: { page: number; image: string }[]; skipped: number; blank: number },
   ): Promise<string | { error: string }> {
     const ocr = new Map<number, string>();
     const groups: { page: number; image: string }[][] = [];
