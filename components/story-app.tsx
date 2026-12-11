@@ -8,7 +8,8 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
-import { Sidebar, useSidebarData } from "@/components/sidebar";
+import { useSearchParams } from "next/navigation";
+import { STORIES_EVENT, STORIES_KEY, Sidebar, useSidebarData } from "@/components/sidebar";
 import {
   END_ACTION,
   buildWindow,
@@ -72,7 +73,7 @@ type StreamError = Error & { partial?: string; model?: string };
 // Kunci localStorage diberi awalan "story:" supaya tidak bentrok dengan AI Chat.
 const KEY = {
   chat: "story:chat-history",
-  stories: "story:stories-v1",
+  stories: STORIES_KEY,
   active: "story:active",
   storyMode: "story:mode",
   modelMode: "story:model-mode",
@@ -339,7 +340,7 @@ function pick<T>(arr: T[]): T {
   return arr[Math.floor(Math.random() * arr.length)];
 }
 
-function StoryView({ settings }: { settings: Settings }) {
+function StoryView({ settings, onActive }: { settings: Settings; onActive: (id: string) => void }) {
   const [stories, setStories] = useState<Story[]>([]);
   const [activeId, setActiveId] = useState("");
   const [setup, setSetup] = useState<StorySetup>(EMPTY_SETUP);
@@ -354,21 +355,52 @@ function StoryView({ settings }: { settings: Settings }) {
   const busyRef = useRef(false);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
+  // Cerita yang dibuka dari sidebar: /story?s=<id>
+  const wanted = useSearchParams().get("s") ?? "";
+
   useEffect(() => {
     const saved = load<Story[]>(KEY.stories, []);
     if (Array.isArray(saved)) {
       setStories(saved);
-      const id = load<string>(KEY.active, "");
-      if (saved.some((s) => s.id === id)) setActiveId(id);
+      const fromUrl = new URLSearchParams(window.location.search).get("s") ?? "";
+      const id = saved.some((s) => s.id === fromUrl) ? fromUrl : load<string>(KEY.active, "");
+      const s = saved.find((x) => x.id === id);
+      if (s) {
+        setActiveId(id);
+        setSetup(s.setup || EMPTY_SETUP);
+      }
     }
     setReady(true);
   }, []);
 
-  // Simpan (tidak saat streaming berlangsung)
+  // Pindah cerita saat link di sidebar diklik.
+  useEffect(() => {
+    if (!ready || !wanted || wanted === activeId || busyRef.current) return;
+    const s = stories.find((x) => x.id === wanted);
+    if (!s) return;
+    setActiveId(wanted);
+    setSetup(s.setup || EMPTY_SETUP);
+    setAction("");
+    setSbFrom("");
+    setSbTo("");
+    setError("");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wanted, ready]);
+
+  // Alamat halaman mengikuti cerita yang dibuka, dan sidebar diberi tahu.
+  useEffect(() => {
+    if (!ready) return;
+    onActive(activeId);
+    const url = activeId ? `/story?s=${encodeURIComponent(activeId)}` : "/story";
+    if (window.location.pathname + window.location.search !== url) window.history.replaceState(null, "", url);
+  }, [activeId, ready, onActive]);
+
+  // Simpan (tidak saat streaming berlangsung), lalu perbarui daftar di sidebar.
   useEffect(() => {
     if (!ready || loading) return;
     store(KEY.stories, stories.slice(0, MAX_STORIES));
     store(KEY.active, activeId);
+    window.dispatchEvent(new Event(STORIES_EVENT));
   }, [stories, activeId, ready, loading]);
 
   const active = stories.find((s) => s.id === activeId) || null;
@@ -613,24 +645,9 @@ function StoryView({ settings }: { settings: Settings }) {
   return (
     <>
       <div className="story-row story-toolbar">
-        <select
-          value={activeId}
-          onChange={(e) => {
-            setActiveId(e.target.value);
-            setError("");
-            const s = stories.find((x) => x.id === e.target.value);
-            setSetup(s?.setup || EMPTY_SETUP);
-          }}
-          disabled={busy}
-          aria-label="Pilih cerita"
-        >
-          <option value="">+ Cerita baru</option>
-          {stories.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.title}
-            </option>
-          ))}
-        </select>
+        <span className="story-current grow" title={active?.title}>
+          {active ? active.title : "Cerita baru"}
+        </span>
         <button type="button" onClick={newStory} disabled={busy || !active}>
           Cerita baru
         </button>
@@ -942,6 +959,8 @@ function StoryView({ settings }: { settings: Settings }) {
 
 export function StoryApp({ modes }: { modes: ChatMode[] }) {
   const side = useSidebarData();
+  const [activeStoryId, setActiveStoryId] = useState("");
+  const openedStory = useSearchParams().get("s");
   const [storyMode, setStoryMode] = useState<StoryModeId>(STORY_PRESET_ID);
   const [modelMode, setModelMode] = useState<ChatMode>(modes[0] ?? "agent");
   const [temperature, setTemperature] = useState(0.7);
@@ -950,6 +969,7 @@ export function StoryApp({ modes }: { modes: ChatMode[] }) {
   useEffect(() => {
     const p = load<string>(KEY.storyMode, STORY_PRESET_ID);
     if (STORY_MODES.some((x) => x.id === p)) setStoryMode(p as StoryModeId);
+    if (new URLSearchParams(window.location.search).get("s")) setStoryMode(STORY_PRESET_ID);
     const m = load<string>(KEY.modelMode, "");
     if (modes.includes(m as ChatMode)) setModelMode(m as ChatMode);
     const t = load<number>(KEY.temperature, 0.7);
@@ -964,11 +984,22 @@ export function StoryApp({ modes }: { modes: ChatMode[] }) {
     store(KEY.temperature, temperature);
   }, [storyMode, modelMode, temperature, ready]);
 
+  // Cerita dipilih dari sidebar saat mode lain terbuka: pindah ke Cerita Interaktif.
+  useEffect(() => {
+    if (openedStory) setStoryMode(STORY_PRESET_ID);
+  }, [openedStory]);
+
   const settings: Settings = { mode: modelMode, temperature };
 
   return (
     <div className="app">
-      <Sidebar chats={side.chats} projects={side.projects} activeStory onMoved={() => void side.refresh()} />
+      <Sidebar
+        chats={side.chats}
+        projects={side.projects}
+        activeStory
+        activeStoryId={storyMode === STORY_PRESET_ID ? activeStoryId : undefined}
+        onMoved={() => void side.refresh()}
+      />
       <main className="main project">
         <div className="project-body story">
           <h2 className="story-title">Storyboard &amp; Penulis</h2>
@@ -1002,7 +1033,7 @@ export function StoryApp({ modes }: { modes: ChatMode[] }) {
 
           {ready &&
             (storyMode === STORY_PRESET_ID ? (
-              <StoryView settings={settings} />
+              <StoryView settings={settings} onActive={setActiveStoryId} />
             ) : (
               <ChatView preset={storyMode} settings={settings} />
             ))}

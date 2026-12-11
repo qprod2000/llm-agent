@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { StoryApp } from "@/components/story-app";
 import { availableModes } from "@/lib/modes";
 
@@ -7,5 +8,9 @@ export const metadata = { title: "Storyboard" };
 
 export default function StoryPage() {
   // Storyboard memakai satu model per permintaan: mode "best" tidak dipakai di sini.
-  return <StoryApp modes={availableModes().filter((m) => m !== "best")} />;
+  return (
+    <Suspense>
+      <StoryApp modes={availableModes().filter((m) => m !== "best")} />
+    </Suspense>
+  );
 }

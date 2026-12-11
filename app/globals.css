@@ -145,3 +145,4 @@ body { overflow: hidden; }
 .story-form { display: flex; flex-direction: column; gap: 8px; }
 .story-form button { padding: 10px; }
 .story-toolbar { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 8px 0; border-bottom: 1px solid var(--border); }
+.story-current { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -34,6 +34,42 @@ export async function moveChat(chatId: string, projectId: string | null): Promis
 }
 
 const EXPANDED_KEY = "sidebar-expanded-projects";
+/** Penanda "daftar cerita terbuka" di daftar expanded (bukan ID proyek). */
+const STORIES_OPEN = "__stories__";
+
+/** Kunci localStorage cerita Storyboard dan event saat daftarnya berubah. */
+export const STORIES_KEY = "story:stories-v1";
+export const STORIES_EVENT = "story:changed";
+type StoryListItem = { id: string; title: string };
+
+/** Daftar cerita Storyboard (tersimpan di browser), ikut berubah saat cerita disimpan. */
+function useStoryList() {
+  const [list, setList] = useState<StoryListItem[]>([]);
+  useEffect(() => {
+    const read = () => {
+      try {
+        const raw = JSON.parse(localStorage.getItem(STORIES_KEY) ?? "[]") as { id?: unknown; title?: unknown }[];
+        setList(
+          Array.isArray(raw)
+            ? raw
+                .filter((x) => typeof x?.id === "string")
+                .map((x) => ({ id: x.id as string, title: typeof x.title === "string" && x.title ? x.title : "Tanpa judul" }))
+            : [],
+        );
+      } catch {
+        setList([]);
+      }
+    };
+    read();
+    window.addEventListener(STORIES_EVENT, read);
+    window.addEventListener("storage", read);
+    return () => {
+      window.removeEventListener(STORIES_EVENT, read);
+      window.removeEventListener("storage", read);
+    };
+  }, []);
+  return list;
+}
 
 export function Sidebar({
   chats,
@@ -41,6 +77,7 @@ export function Sidebar({
   activeChatId,
   activeProjectId,
   activeStory,
+  activeStoryId,
   onMoved,
 }: {
   chats: ChatListItem[];
@@ -49,12 +86,15 @@ export function Sidebar({
   activeProjectId?: string | null;
   /** Halaman Storyboard sedang dibuka. */
   activeStory?: boolean;
+  /** Cerita Storyboard yang sedang dibuka. */
+  activeStoryId?: string;
   /** Dipanggil setelah chat dipindahkan lewat menu ⋯ (untuk refresh data). */
   onMoved?: (chatId: string, projectId: string | null) => void;
 }) {
   const router = useRouter();
   const projectName = new Map(projects.map((p) => [p.id, p.name]));
   const [menuFor, setMenuFor] = useState<string | null>(null);
+  const stories = useStoryList();
   // Proyek yang daftar chatnya sedang dibuka di sidebar. Disimpan per tab
   // supaya tetap terbuka saat pindah halaman (sidebar dirender ulang).
   const [expanded, setExpanded] = useState<string[]>([]);
@@ -90,6 +130,8 @@ export function Sidebar({
     const { project } = (await res.json()) as { project: { id: string } };
     router.push(`/project/${project.id}`);
   }
+
+  const storiesOpen = expanded.includes(STORIES_OPEN);
 
   // Chat yang sudah masuk proyek tidak diulang di daftar Chat.
   const looseChats = chats.filter((c) => !c.projectId || !projectName.has(c.projectId));
@@ -133,9 +175,36 @@ export function Sidebar({
   return (
     <aside className="sidebar">
       <a href="/">+ Chat baru</a>
-      <Link href="/story" className={activeStory ? "active" : undefined}>
-        📖 Storyboard
-      </Link>
+      <div className="project-row">
+        <button
+          type="button"
+          className="caret"
+          aria-label={storiesOpen ? "Tutup daftar cerita" : "Buka daftar cerita"}
+          aria-expanded={storiesOpen}
+          onClick={() => setOpen(STORIES_OPEN, !storiesOpen)}
+        >
+          {storiesOpen ? "▾" : "▸"}
+        </button>
+        <Link
+          href="/story"
+          className={activeStory && !activeStoryId ? "active" : undefined}
+          onClick={() => setOpen(STORIES_OPEN, true)}
+        >
+          📖 Storyboard <span className="count">{stories.length}</span>
+        </Link>
+      </div>
+      {storiesOpen &&
+        (stories.length > 0 ? (
+          stories.map((st) => (
+            <div key={st.id} className="chat-item nested">
+              <Link href={`/story?s=${encodeURIComponent(st.id)}`} className={st.id === activeStoryId ? "active" : undefined}>
+                {st.title}
+              </Link>
+            </div>
+          ))
+        ) : (
+          <div className="side-empty nested">Belum ada cerita.</div>
+        ))}
 
       <div className="side-head">
         <span>Proyek</span>
