@@ -1,6 +1,7 @@
 import { streamText } from "ai";
 import { z } from "zod";
 import { db, schema } from "@/lib/db";
+import { env } from "@/lib/env";
 import { checkLimits } from "@/lib/limits";
 import { availableModes, CHAT_MODES, modeConfig } from "@/lib/modes";
 import { uidFromRequest } from "@/lib/session";
@@ -41,7 +42,9 @@ export async function POST(req: Request) {
   const modes = availableModes();
   if (modes.length === 0) return json(500, "LLM_MODELS belum diisi");
   const mode = body.mode && modes.includes(body.mode) ? body.mode : modes[0];
-  const models = modeConfig(mode).models;
+  // "Model standar" di Storyboard boleh memakai daftar sendiri (LLM_MODELS_STORY),
+  // mis. model yang lebih cepat untuk jawaban panjang; mode tanpa sensor tetap.
+  const models = mode === "agent" && env.modelsStory.length > 0 ? env.modelsStory : modeConfig(mode).models;
 
   const preset = STORY_PRESETS.find((p) => p.id === body.preset) ?? STORY_PRESETS[0];
   const t = body.temperature ?? 0.8;
