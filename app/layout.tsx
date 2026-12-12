@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 
-export const metadata: Metadata = { title: "llm-agent" };
+export const metadata: Metadata = { title: "AI Chat · adua.my.id" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

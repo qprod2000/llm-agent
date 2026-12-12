@@ -4,7 +4,7 @@ import { availableModes } from "@/lib/modes";
 
 export const dynamic = "force-dynamic";
 
-export const metadata = { title: "Storyboard" };
+export const metadata = { title: "Storyboard · adua.my.id" };
 
 export default function StoryPage() {
   // Storyboard memakai satu model per permintaan: mode "best" tidak dipakai di sini.
