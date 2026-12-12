@@ -204,8 +204,8 @@ export function Sidebar({
         <button type="button" className="sb-toggle" onClick={toggleSidebar} title="Lipat / buka sidebar" aria-label="Lipat atau buka sidebar">
           ☰
         </button>
-        <a className="sb-home" href={FRONTPAGE_URL} title="Kembali ke halaman muka server.adua.my.id">
-          🏠<span className="sb-label"> Halaman muka</span>
+        <a className="sb-home" href={FRONTPAGE_URL} title="Kembali ke Server adua (server.adua.my.id)">
+          🏠<span className="sb-label"> Server adua</span>
         </a>
       </div>
       {/* Rel ikon saat sidebar dilipat. */}
