@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
 export type ChatListItem = { id: string; title: string | null; projectId: string | null };
@@ -34,6 +34,28 @@ export async function moveChat(chatId: string, projectId: string | null): Promis
 }
 
 const EXPANDED_KEY = "sidebar-expanded-projects";
+/** Sidebar desktop dilipat ("1") atau dibuka. Dibaca juga oleh skrip di app/layout.tsx. */
+export const SIDEBAR_COLLAPSED_KEY = "sidebar-collapsed";
+/** Halaman muka server (daftar semua layanan). */
+const FRONTPAGE_URL = "https://server.adua.my.id";
+const MOBILE_QUERY = "(max-width: 760px)";
+
+/** Desktop: lipat/buka sidebar (disimpan). Layar kecil: buka/tutup laci. */
+function toggleSidebar() {
+  const root = document.documentElement;
+  if (window.matchMedia(MOBILE_QUERY).matches) {
+    root.classList.toggle("sb-open");
+    return;
+  }
+  const collapsed = root.classList.toggle("sb-collapsed");
+  try {
+    localStorage.setItem(SIDEBAR_COLLAPSED_KEY, collapsed ? "1" : "0");
+  } catch {}
+}
+
+function closeDrawer() {
+  document.documentElement.classList.remove("sb-open");
+}
 /** Penanda "daftar cerita terbuka" di daftar expanded (bukan ID proyek). */
 const STORIES_OPEN = "__stories__";
 
@@ -92,6 +114,9 @@ export function Sidebar({
   onMoved?: (chatId: string, projectId: string | null) => void;
 }) {
   const router = useRouter();
+  const pathname = usePathname();
+  // Laci di layar kecil ditutup setiap pindah halaman.
+  useEffect(() => closeDrawer(), [pathname]);
   const projectName = new Map(projects.map((p) => [p.id, p.name]));
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const stories = useStoryList();
@@ -173,7 +198,24 @@ export function Sidebar({
   }
 
   return (
+    <>
     <aside className="sidebar">
+      <div className="sb-top">
+        <button type="button" className="sb-toggle" onClick={toggleSidebar} title="Lipat / buka sidebar" aria-label="Lipat atau buka sidebar">
+          ☰
+        </button>
+        <a className="sb-home" href={FRONTPAGE_URL} title="Kembali ke halaman muka server.adua.my.id">
+          🏠<span className="sb-label"> Halaman muka</span>
+        </a>
+      </div>
+      {/* Rel ikon saat sidebar dilipat. */}
+      <div className="sb-rail">
+        <a href="/" title="Chat baru" aria-label="Chat baru">＋</a>
+        <Link href="/story" title="Storyboard" aria-label="Storyboard" className={activeStory ? "active" : undefined}>
+          📖
+        </Link>
+      </div>
+      <div className="sb-full">
       <a href="/">+ Chat baru</a>
       <div className="project-row">
         <button
@@ -251,6 +293,9 @@ export function Sidebar({
       </div>
       {looseChats.length === 0 && <div className="side-empty">Belum ada chat di luar proyek.</div>}
       {looseChats.map((c) => renderChat(c))}
+      </div>
     </aside>
+    <div className="sb-backdrop" onClick={closeDrawer} aria-hidden="true" />
+    </>
   );
 }
