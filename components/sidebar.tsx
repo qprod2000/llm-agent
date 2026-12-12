@@ -64,28 +64,45 @@ export const STORIES_KEY = "story:stories-v1";
 export const STORIES_EVENT = "story:changed";
 type StoryListItem = { id: string; title: string };
 
-/** Daftar cerita Storyboard (tersimpan di browser), ikut berubah saat cerita disimpan. */
+/**
+ * Daftar cerita Storyboard. Awalnya gabungan salinan di browser dan daftar di
+ * server (cerita dari perangkat lain). Setelah itu mengikuti salinan di browser,
+ * yang diperbarui halaman Storyboard setiap kali cerita disimpan/disinkronkan.
+ */
 function useStoryList() {
   const [list, setList] = useState<StoryListItem[]>([]);
   useEffect(() => {
-    const read = () => {
+    const readLocal = (): StoryListItem[] => {
       try {
         const raw = JSON.parse(localStorage.getItem(STORIES_KEY) ?? "[]") as { id?: unknown; title?: unknown }[];
-        setList(
-          Array.isArray(raw)
-            ? raw
-                .filter((x) => typeof x?.id === "string")
-                .map((x) => ({ id: x.id as string, title: typeof x.title === "string" && x.title ? x.title : "Tanpa judul" }))
-            : [],
-        );
+        return Array.isArray(raw)
+          ? raw
+              .filter((x) => typeof x?.id === "string")
+              .map((x) => ({ id: x.id as string, title: typeof x.title === "string" && x.title ? x.title : "Tanpa judul" }))
+          : [];
       } catch {
-        setList([]);
+        return [];
       }
     };
+    const read = () => setList(readLocal());
     read();
+    let cancelled = false;
+    fetch("/api/stories", { cache: "no-store" })
+      .then((r) => (r.ok ? (r.json() as Promise<{ stories: StoryListItem[] }>) : null))
+      .then((data) => {
+        if (cancelled || !data) return;
+        const local = readLocal();
+        const known = new Set(local.map((x) => x.id));
+        const extra = data.stories
+          .filter((x) => !known.has(x.id))
+          .map((x) => ({ id: x.id, title: x.title || "Tanpa judul" }));
+        setList([...local, ...extra]);
+      })
+      .catch(() => {});
     window.addEventListener(STORIES_EVENT, read);
     window.addEventListener("storage", read);
     return () => {
+      cancelled = true;
       window.removeEventListener(STORIES_EVENT, read);
       window.removeEventListener("storage", read);
     };

@@ -142,3 +142,19 @@ export const toolCalls = pgTable(
   },
   (t) => [primaryKey({ columns: [t.runId, t.toolCallId] })],
 );
+
+// Cerita Storyboard (/story). ID dibuat di client; seluruh isi cerita
+// (setup, giliran, storyboard) disimpan sebagai satu dokumen JSON supaya
+// bisa dibuka dari perangkat lain milik user yang sama.
+export const stories = pgTable(
+  "stories",
+  {
+    userId: text("user_id").notNull(),
+    id: text("id").notNull(),
+    title: text("title").notNull().default(""),
+    data: jsonb("data").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.id] }), index("stories_user_updated_idx").on(t.userId, t.updatedAt)],
+);

@@ -2,7 +2,9 @@
 
 // Halaman Storyboard: cerita interaktif, penulis storyboard, brainstorming,
 // dan editor kritis. Dipindahkan dari aplikasi Storyboard AI; tampilan
-// disesuaikan dengan tema AI Chat. Cerita dan riwayat chat disimpan di browser.
+// disesuaikan dengan tema AI Chat. Cerita disimpan di browser dan disinkronkan
+// ke server (lib/story-sync.ts) supaya bisa dibuka dari perangkat lain.
+// Riwayat chat brainstorming tetap hanya di browser.
 
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
@@ -10,6 +12,7 @@ import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import { useSearchParams } from "next/navigation";
 import { STORIES_EVENT, STORIES_KEY, Sidebar, useSidebarData } from "@/components/sidebar";
+import { fetchStory, fetchStoryList, isDirty, pushStory, removeStory, type SyncMeta } from "@/lib/story-sync";
 import {
   END_ACTION,
   buildWindow,
@@ -55,7 +58,9 @@ type Story = {
   storyboards: Storyboard[];
   createdAt: number;
   updatedAt?: number;
-};
+} & SyncMeta;
+
+type SyncState = { status: "idle" | "syncing" | "saved" | "error"; message?: string };
 
 type Live = { kind: "story" | "polish" | "storyboard"; text: string; model: string; index?: number };
 
@@ -79,7 +84,8 @@ const KEY = {
   modelMode: "story:model-mode",
   temperature: "story:temperature",
 };
-const MAX_STORIES = 30;
+// Salinan di browser (cache); server menyimpan hingga 100 cerita.
+const MAX_STORIES = 100;
 
 const now = () => Date.now();
 const newId = () => Math.random().toString(36).slice(2, 10) + now().toString(36);
@@ -355,23 +361,76 @@ function StoryView({ settings, onActive }: { settings: Settings; onActive: (id: 
   const busyRef = useRef(false);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
+  const [sync, setSync] = useState<SyncState>({ status: "idle" });
+  const pushingRef = useRef(new Set<string>());
+  const activeIdRef = useRef("");
+  useEffect(() => {
+    activeIdRef.current = activeId;
+  }, [activeId]);
+
   // Cerita yang dibuka dari sidebar: /story?s=<id>
   const wanted = useSearchParams().get("s") ?? "";
 
   useEffect(() => {
     const saved = load<Story[]>(KEY.stories, []);
-    if (Array.isArray(saved)) {
-      setStories(saved);
-      const fromUrl = new URLSearchParams(window.location.search).get("s") ?? "";
-      const id = saved.some((s) => s.id === fromUrl) ? fromUrl : load<string>(KEY.active, "");
-      const s = saved.find((x) => x.id === id);
-      if (s) {
-        setActiveId(id);
-        setSetup(s.setup || EMPTY_SETUP);
-      }
+    const local = Array.isArray(saved) ? saved : [];
+    const fromUrl = new URLSearchParams(window.location.search).get("s") ?? "";
+    setStories(local);
+    const id = local.some((s) => s.id === fromUrl) ? fromUrl : load<string>(KEY.active, "");
+    const s = local.find((x) => x.id === id);
+    if (s) {
+      setActiveId(id);
+      setSetup(s.setup || EMPTY_SETUP);
     }
     setReady(true);
+    void pullFromServer(local, fromUrl);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Tarik perubahan dari server: cerita baru/diubah di perangkat lain diambil,
+  // yang dihapus di perangkat lain dibuang. Cerita yang berubah di sini dan
+  // belum terunggah (kotor) tidak ditimpa; nanti diunggah oleh efek di bawah.
+  async function pullFromServer(local: Story[], fromUrl: string) {
+    setSync({ status: "syncing" });
+    let list;
+    try {
+      list = await fetchStoryList();
+    } catch (e) {
+      setSync({ status: "error", message: e instanceof Error ? e.message : "Gagal memuat cerita dari server" });
+      return;
+    }
+    const server = new Map(list.map((x) => [x.id, x.updatedAt]));
+    const toFetch: string[] = [];
+    const removed = new Set<string>();
+    for (const s of local) {
+      const rev = server.get(s.id);
+      if (rev) {
+        if (!isDirty(s) && s.rev !== rev) toFetch.push(s.id);
+      } else if (s.rev && !isDirty(s)) {
+        removed.add(s.id);
+      }
+    }
+    for (const id of server.keys()) if (!local.some((s) => s.id === id)) toFetch.push(id);
+    const fetched = (await Promise.all(toFetch.map((id) => fetchStory<Story>(id)))).filter((x): x is Story => x !== null);
+
+    setStories((cur) => {
+      let next = cur.filter((s) => !removed.has(s.id));
+      for (const f of fetched) {
+        const i = next.findIndex((s) => s.id === f.id);
+        // Jangan timpa cerita yang sempat diubah di sini selama sinkron berjalan.
+        if (i >= 0) next[i] = isDirty(next[i]) ? next[i] : f;
+        else next = [...next, f];
+      }
+      return [...next].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    });
+    if (removed.has(activeIdRef.current)) setActiveId("");
+    const opened = fetched.find((f) => f.id === fromUrl);
+    if (opened && !activeIdRef.current) {
+      setActiveId(opened.id);
+      setSetup(opened.setup || EMPTY_SETUP);
+    }
+    setSync({ status: "saved" });
+  }
 
   // Pindah cerita saat link di sidebar diklik.
   useEffect(() => {
@@ -402,6 +461,37 @@ function StoryView({ settings, onActive }: { settings: Settings; onActive: (id: 
     store(KEY.active, activeId);
     window.dispatchEvent(new Event(STORIES_EVENT));
   }, [stories, activeId, ready, loading]);
+
+  // Unggah cerita yang berubah ke server (sedikit ditunda supaya perubahan
+  // beruntun cukup dikirim sekali).
+  useEffect(() => {
+    if (!ready || loading) return;
+    const dirty = stories.filter((s) => isDirty(s) && !pushingRef.current.has(s.id));
+    if (dirty.length === 0) return;
+    const t = setTimeout(() => {
+      setSync({ status: "syncing" });
+      void Promise.all(
+        dirty.map(async (s) => {
+          pushingRef.current.add(s.id);
+          try {
+            const meta = await pushStory(s);
+            // Penanda dipasang ke cerita yang ada sekarang; jika isinya sudah
+            // berubah lagi, hash tidak cocok dan cerita diunggah ulang.
+            setStories((cur) => cur.map((x) => (x.id === s.id ? { ...x, ...meta } : x)));
+            return null;
+          } catch (e) {
+            return e instanceof Error ? e.message : "Gagal menyimpan ke server";
+          } finally {
+            pushingRef.current.delete(s.id);
+          }
+        }),
+      ).then((errors) => {
+        const err = errors.find(Boolean);
+        setSync(err ? { status: "error", message: err } : { status: "saved" });
+      });
+    }, 1200);
+    return () => clearTimeout(t);
+  }, [stories, ready, loading]);
 
   const active = stories.find((s) => s.id === activeId) || null;
   const turns: Turn[] = active?.turns || [];
@@ -614,8 +704,12 @@ function StoryView({ settings, onActive }: { settings: Settings; onActive: (id: 
   const deleteStory = () => {
     if (!active || busyRef.current) return;
     if (!window.confirm(`Hapus cerita "${active.title}"? Ini tidak bisa dibatalkan.`)) return;
-    setStories((list) => list.filter((s) => s.id !== active.id));
+    const id = active.id;
+    setStories((list) => list.filter((s) => s.id !== id));
     setActiveId("");
+    void removeStory(id).then((ok) => {
+      if (!ok) setSync({ status: "error", message: "Cerita terhapus di sini, tapi gagal dihapus di server." });
+    });
   };
 
   // Kembali ke formulir awal tanpa menghapus cerita yang sudah ada.
@@ -647,6 +741,12 @@ function StoryView({ settings, onActive }: { settings: Settings; onActive: (id: 
       <div className="story-row story-toolbar">
         <span className="story-current grow" title={active?.title}>
           {active ? active.title : "Cerita baru"}
+        </span>
+        <span
+          className={`story-sync${sync.status === "error" ? " error" : ""}`}
+          title={sync.message ?? "Cerita disimpan di server dan bisa dibuka dari perangkat lain"}
+        >
+          {sync.status === "syncing" ? "Menyinkronkan…" : sync.status === "error" ? "⚠ Belum tersimpan di server" : sync.status === "saved" ? "☁ Tersimpan" : ""}
         </span>
         <button type="button" onClick={newStory} disabled={busy || !active}>
           Cerita baru
