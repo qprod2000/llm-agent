@@ -221,8 +221,13 @@ export function Sidebar({
         <button type="button" className="sb-toggle" onClick={toggleSidebar} title="Lipat / buka sidebar" aria-label="Lipat atau buka sidebar">
           ☰
         </button>
-        <a className="sb-home" href={FRONTPAGE_URL} title="Kembali ke Server Adua (server.adua.my.id)">
-          🏠<span className="sb-label"> Server Adua</span>
+        <a className="sb-home" href={FRONTPAGE_URL} title="Kembali ke CloudHub (server.adua.my.id)" aria-label="Kembali ke CloudHub">
+          <span className="hub-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/>
+            </svg>
+          </span>
+          <span className="sb-label">CloudHub</span>
         </a>
       </div>
       {/* Rel ikon saat sidebar dilipat. */}

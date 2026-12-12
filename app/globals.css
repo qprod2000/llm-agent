@@ -47,7 +47,9 @@ form.composer textarea { flex: 1; resize: none; background: var(--panel); color:
 .sb-top { display: flex; align-items: center; gap: 6px; }
 .sb-toggle { padding: 4px 9px; background: transparent; border-color: transparent; color: var(--muted); font-size: 16px; line-height: 1.2; }
 .sb-toggle:hover { color: var(--text); background: var(--panel); }
-.sidebar a.sb-home { flex: 1; color: var(--muted); font-size: 13px; }
+.sidebar a.sb-home { flex: 1; display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 14px; font-weight: 600; text-decoration: none; }
+.hub-icon { width: 26px; height: 26px; flex: none; border-radius: 7px; background: #4f46e5; color: #fff; display: inline-flex; align-items: center; justify-content: center; }
+.sidebar a.sb-home:hover .hub-icon { background: #6366f1; }
 .sb-rail { display: none; }
 .sb-full { display: flex; flex-direction: column; gap: 8px; }
 .sb-backdrop { display: none; }
