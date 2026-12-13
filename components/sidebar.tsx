@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { BookOpen, FolderOpen, MessageSquare, Music, PanelLeftClose, PanelLeftOpen, Plus, Server, TrendingUp } from "lucide-react";
 
 export type ChatListItem = { id: string; title: string | null; projectId: string | null };
 export type ProjectListItem = { id: string; name: string; chatCount: number };
@@ -39,6 +40,13 @@ export const SIDEBAR_COLLAPSED_KEY = "sidebar-collapsed";
 /** Halaman muka server (daftar semua layanan). */
 const FRONTPAGE_URL = "https://server.adua.my.id";
 const MOBILE_QUERY = "(max-width: 760px)";
+/** Pintasan ke semua layanan CloudHub (sama di semua servis). */
+const SERVICES = [
+  { id: "ai-chat", name: "AI Chat", url: "https://aichat.adua.my.id", Icon: MessageSquare, color: "#818cf8" },
+  { id: "nas-player", name: "NAS Player", url: "https://play.adua.my.id", Icon: Music, color: "#22d3ee" },
+  { id: "emas-tracker", name: "Emas Tracker", url: "https://emas-tracker-app.vercel.app", Icon: TrendingUp, color: "#fbbf24" },
+  { id: "explorer", name: "Explorer", url: "https://explorer.adua.my.id", Icon: FolderOpen, color: "#38bdf8" },
+] as const;
 
 /** Desktop: lipat/buka sidebar (disimpan). Layar kecil: buka/tutup laci. */
 function toggleSidebar() {
@@ -218,23 +226,27 @@ export function Sidebar({
     <>
     <aside className="sidebar">
       <div className="sb-top">
-        <button type="button" className="sb-toggle" onClick={toggleSidebar} title="Lipat / buka sidebar" aria-label="Lipat atau buka sidebar">
-          ☰
-        </button>
         <a className="sb-home" href={FRONTPAGE_URL} title="Kembali ke CloudHub (server.adua.my.id)" aria-label="Kembali ke CloudHub">
           <span className="hub-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/>
-            </svg>
+            <Server size={16} />
           </span>
-          <span className="sb-label">CloudHub</span>
+          <span className="sb-label sb-brand">
+            <span className="sb-brand-title">CloudHub</span>
+            <span className="sb-brand-sub">AI Chat · adua.my.id</span>
+          </span>
         </a>
+        <button type="button" className="sb-toggle" onClick={toggleSidebar} title="Lipat / buka sidebar" aria-label="Lipat atau buka sidebar">
+          <PanelLeftClose size={16} className="sb-ico-close" />
+          <PanelLeftOpen size={16} className="sb-ico-open" />
+        </button>
       </div>
       {/* Rel ikon saat sidebar dilipat. */}
       <div className="sb-rail">
-        <a href="/" title="Chat baru" aria-label="Chat baru">＋</a>
+        <a href="/" title="Chat baru" aria-label="Chat baru">
+          <Plus size={16} />
+        </a>
         <Link href="/story" title="Storyboard" aria-label="Storyboard" className={activeStory ? "active" : undefined}>
-          📖
+          <BookOpen size={16} />
         </Link>
       </div>
       <div className="sb-full">
@@ -316,6 +328,17 @@ export function Sidebar({
       {looseChats.length === 0 && <div className="side-empty">Belum ada chat di luar proyek.</div>}
       {looseChats.map((c) => renderChat(c))}
       </div>
+      <nav className="sb-services" aria-label="Layanan">
+        <div className="side-head">
+          <span>Layanan</span>
+        </div>
+        {SERVICES.map(({ id, name, url, Icon, color }) => (
+          <a key={id} href={url} title={name} className={id === "ai-chat" ? "active" : undefined} aria-current={id === "ai-chat" ? "page" : undefined}>
+            <Icon size={16} color={color} />
+            <span className="sb-label">{name}</span>
+          </a>
+        ))}
+      </nav>
     </aside>
     <div className="sb-backdrop" onClick={closeDrawer} aria-hidden="true" />
     </>

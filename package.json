@@ -25,6 +25,7 @@
     "drizzle-orm": "^0.45.4",
     "jose": "^5.10.0",
     "jszip": "^3.10.2",
+    "lucide-react": "^0.546.0",
     "next": "^16.5.1",
     "pdfjs-dist": "^6.5.438",
     "postgres": "^4.2.0",
