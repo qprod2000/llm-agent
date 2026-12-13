@@ -59,9 +59,16 @@ form.composer textarea { flex: 1; resize: none; background: var(--panel); color:
 .sb-brand { display: flex; flex-direction: column; min-width: 0; }
 .sb-brand-title { font-size: 18px; font-weight: 700; line-height: 1; letter-spacing: -0.01em; color: #fff; }
 .sb-brand-sub { font: 10px/1.2 ui-monospace, "JetBrains Mono", monospace; color: var(--muted); margin-top: 3px; overflow: hidden; text-overflow: ellipsis; }
-.sb-services { margin: auto -12px -12px; padding: 4px 12px 12px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 2px; }
-.sidebar .sb-services a { display: flex; align-items: center; gap: 12px; font-size: 14px; color: #cbd5e1; }
-.sidebar .sb-services a.active { color: #fff; font-weight: 500; }
+/* Panel CloudHub (hubkit): batalkan gaya umum ".sidebar a" agar sama dengan halaman muka. */
+.sb-hub { margin: auto -12px -12px; border-top: 1px solid var(--border); }
+.sb-hubrail { display: none; margin-top: auto; padding-top: 10px; border-top: 1px solid var(--border); }
+.sidebar .sb-hub a, .sidebar .sb-hubrail a { color: inherit; }
+.sidebar a.hk-service { display: flex; padding: 8px 10px; border-radius: 8px; background: none; }
+.sidebar a.hk-service:hover, .sidebar a.hk-service.is-current { background: rgba(30, 41, 59, .8); }
+.sidebar a.hk-card { display: block; padding: 12px; border-radius: 12px; background: rgba(15, 23, 42, .5); }
+.sidebar a.hk-card:hover { background: #0f172a; }
+.sidebar a.hk-tile { display: flex; padding: 0; border-radius: 8px; background: #0f172a; }
+.sidebar a.hk-tile.is-current { background: #1e293b; }
 .sb-rail a { display: inline-flex !important; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0 !important;
   border: 1px solid var(--border); background: var(--panel); color: #cbd5e1 !important; }
 .sb-rail { display: none; }
@@ -69,24 +76,20 @@ form.composer textarea { flex: 1; resize: none; background: var(--panel); color:
 .sb-backdrop { display: none; }
 html.sb-collapsed .app { grid-template-columns: 64px minmax(0, 1fr); }
 html.sb-collapsed .sidebar { padding: 12px 6px; align-items: center; }
-html.sb-collapsed .sb-full, html.sb-collapsed .sb-label, html.sb-collapsed .sb-services .side-head { display: none; }
+html.sb-collapsed .sb-full, html.sb-collapsed .sb-label, html.sb-collapsed .sb-hub { display: none; }
+html.sb-collapsed .sb-hubrail { display: block; }
 html.sb-collapsed .sb-top { flex-direction: column; margin: -12px -6px 4px; padding: 14px 0 10px; gap: 10px; }
 html.sb-collapsed .sb-ico-open { display: block; }
 html.sb-collapsed .sb-ico-close { display: none; }
-html.sb-collapsed .sb-services { margin: auto -6px -12px; padding: 10px 0 12px; align-items: center; gap: 6px; }
-html.sb-collapsed .sidebar .sb-services a { width: 36px; height: 36px; padding: 0; justify-content: center; border: 1px solid var(--border); background: var(--panel); }
-html.sb-collapsed .sidebar .sb-services a.active { background: var(--border); border-color: #475569; }
 html.sb-collapsed .sb-rail { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 html.sb-collapsed .sidebar a { text-align: center; }
 @media (max-width: 760px) {
   .app, html.sb-collapsed .app { grid-template-columns: 52px minmax(0, 1fr); }
   .sidebar { padding: 10px 4px; align-items: center; }
-  .sb-full, .sb-label, .sb-services .side-head { display: none; }
+  .sb-full, .sb-label, .sb-hub { display: none; }
+  .sb-hubrail { display: block; }
   .sb-top { flex-direction: column; margin: -10px -4px 4px; padding: 12px 0 10px; gap: 10px; }
   .sb-ico-open { display: block; } .sb-ico-close { display: none; }
-  .sb-services { margin: auto -4px -10px; padding: 10px 0 12px; align-items: center; gap: 6px; }
-  .sidebar .sb-services a { width: 34px; height: 34px; padding: 0; justify-content: center; border: 1px solid var(--border); background: var(--panel); }
-  .sidebar .sb-services a.active { background: var(--border); border-color: #475569; }
   .hub-icon { width: 30px; height: 30px; }
   .sb-rail { display: flex; flex-direction: column; align-items: center; gap: 4px; }
   html.sb-open .sidebar { position: fixed; top: 0; bottom: 0; left: 0; width: 280px; max-width: 85vw; z-index: 50;
@@ -94,12 +97,10 @@ html.sb-collapsed .sidebar a { text-align: center; }
   html.sb-open .sb-full { display: flex; }
   html.sb-open .sb-label { display: inline; }
   html.sb-open .sb-brand { display: flex; }
-  html.sb-open .sb-services .side-head { display: flex; }
+  html.sb-open .sb-hub { display: block; }
+  html.sb-open .sb-hubrail { display: none; }
   html.sb-open .sb-top { flex-direction: row; margin: -12px -12px 4px; padding: 14px 12px 14px 14px; }
   html.sb-open .sb-ico-open { display: none; } html.sb-open .sb-ico-close { display: block; }
-  html.sb-open .sb-services { margin: auto -12px -12px; padding: 4px 12px 12px; align-items: stretch; gap: 2px; }
-  html.sb-open .sidebar .sb-services a { width: auto; height: auto; padding: 6px 8px; justify-content: flex-start; border: 0; background: none; }
-  html.sb-open .sidebar .sb-services a.active { background: rgba(30, 41, 59, 0.7); }
   html.sb-open .sb-rail { display: none; }
   html.sb-open .sidebar a { text-align: left; }
   html.sb-open .sb-backdrop { display: block; position: fixed; inset: 0; background: rgba(0, 0, 0, .55); z-index: 40; }

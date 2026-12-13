@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Plus_Jakarta_Sans } from "next/font/google";
+import "@/hubkit/hubkit.css";
 import "./globals.css";
 
 const sans = Plus_Jakarta_Sans({ variable: "--font-hub", subsets: ["latin"] });

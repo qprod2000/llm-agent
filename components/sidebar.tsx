@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { BookOpen, FolderOpen, MessageSquare, Music, PanelLeftClose, PanelLeftOpen, Plus, Server, TrendingUp } from "lucide-react";
+import { BookOpen, PanelLeftClose, PanelLeftOpen, Plus, Server } from "lucide-react";
+import { HubPanels, HubRail } from "@/hubkit/HubPanels";
 
 export type ChatListItem = { id: string; title: string | null; projectId: string | null };
 export type ProjectListItem = { id: string; name: string; chatCount: number };
@@ -40,13 +41,6 @@ export const SIDEBAR_COLLAPSED_KEY = "sidebar-collapsed";
 /** Halaman muka server (daftar semua layanan). */
 const FRONTPAGE_URL = "https://server.adua.my.id";
 const MOBILE_QUERY = "(max-width: 760px)";
-/** Pintasan ke semua layanan CloudHub (sama di semua servis). */
-const SERVICES = [
-  { id: "ai-chat", name: "AI Chat", url: "https://aichat.adua.my.id", Icon: MessageSquare, color: "#818cf8" },
-  { id: "nas-player", name: "NAS Player", url: "https://play.adua.my.id", Icon: Music, color: "#22d3ee" },
-  { id: "emas-tracker", name: "Emas Tracker", url: "https://emas-tracker-app.vercel.app", Icon: TrendingUp, color: "#fbbf24" },
-  { id: "explorer", name: "Explorer", url: "https://file-explorer.adua.my.id", Icon: FolderOpen, color: "#38bdf8" },
-] as const;
 
 /** Desktop: lipat/buka sidebar (disimpan). Layar kecil: buka/tutup laci. */
 function toggleSidebar() {
@@ -328,17 +322,13 @@ export function Sidebar({
       {looseChats.length === 0 && <div className="side-empty">Belum ada chat di luar proyek.</div>}
       {looseChats.map((c) => renderChat(c))}
       </div>
-      <nav className="sb-services" aria-label="Layanan">
-        <div className="side-head">
-          <span>Layanan</span>
-        </div>
-        {SERVICES.map(({ id, name, url, Icon, color }) => (
-          <a key={id} href={url} title={name} className={id === "ai-chat" ? "active" : undefined} aria-current={id === "ai-chat" ? "page" : undefined}>
-            <Icon size={16} color={color} />
-            <span className="sb-label">{name}</span>
-          </a>
-        ))}
-      </nav>
+      {/* Layanan Aktif, Penyimpanan, Uptime: sama dengan sidebar server.adua.my.id. */}
+      <div className="sb-hub">
+        <HubPanels current="ai-chat" />
+      </div>
+      <div className="sb-hubrail">
+        <HubRail current="ai-chat" onExpand={toggleSidebar} />
+      </div>
     </aside>
     <div className="sb-backdrop" onClick={closeDrawer} aria-hidden="true" />
     </>
