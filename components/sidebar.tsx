@@ -45,7 +45,7 @@ const SERVICES = [
   { id: "ai-chat", name: "AI Chat", url: "https://aichat.adua.my.id", Icon: MessageSquare, color: "#818cf8" },
   { id: "nas-player", name: "NAS Player", url: "https://play.adua.my.id", Icon: Music, color: "#22d3ee" },
   { id: "emas-tracker", name: "Emas Tracker", url: "https://emas-tracker-app.vercel.app", Icon: TrendingUp, color: "#fbbf24" },
-  { id: "explorer", name: "Explorer", url: "https://explorer.adua.my.id", Icon: FolderOpen, color: "#38bdf8" },
+  { id: "explorer", name: "Explorer", url: "https://file-explorer.adua.my.id", Icon: FolderOpen, color: "#38bdf8" },
 ] as const;
 
 /** Desktop: lipat/buka sidebar (disimpan). Layar kecil: buka/tutup laci. */
