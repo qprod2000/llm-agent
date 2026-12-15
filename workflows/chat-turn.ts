@@ -44,6 +44,8 @@ export type ChatTurnInput = {
     judgeSystemPrompt: string;
     timeoutMs: number;
     discussionRounds?: number;
+    /** Jumlah pesan terakhir riwayat untuk calon & diskusi (0 = semua). Juri tetap penuh. */
+    candidateHistoryMessages?: number;
   };
 };
 
@@ -97,7 +99,10 @@ export async function chatTurn(input: ChatTurnInput) {
   let judgeMessages: Array<{ role: "user"; content: string }> | null = null;
   if (input.best) {
     const candidateSystem = `${input.best.candidateSystemPrompt ?? input.systemPrompt}\n\n${BEST_CANDIDATE_NOTE}`;
-    const candidateMessages = await convertToModelMessages(plainHistory, { ignoreIncompleteToolCalls: true });
+    const candidateMessages = await convertToModelMessages(
+      recentHistory(plainHistory, input.best.candidateHistoryMessages ?? 0),
+      { ignoreIncompleteToolCalls: true },
+    );
     const cand = await bestCandidatesStep({
       runId,
       candidates: input.best.candidates,
@@ -216,4 +221,12 @@ function withoutToolParts(history: AppUIMessage[]): AppUIMessage[] {
   return history
     .map((m) => ({ ...m, parts: m.parts.filter((p) => !isToolUIPart(p)) }))
     .filter((m) => m.parts.some((p) => p.type === "text"));
+}
+
+/** N pesan terakhir riwayat, dimulai dari pesan user agar urutan giliran tetap valid. */
+function recentHistory<T extends { role: string }>(history: T[], max: number): T[] {
+  if (max <= 0 || history.length <= max) return history;
+  let start = history.length - max;
+  while (start < history.length - 1 && history[start].role !== "user") start++;
+  return history.slice(start);
 }

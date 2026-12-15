@@ -58,6 +58,7 @@ export const env = {
   projectContextMaxChars: int("PROJECT_CONTEXT_MAX_CHARS", 60_000),
   /** Mode jawaban terbaik: kutipan pengetahuan proyek untuk model calon (juri tetap PROJECT_CONTEXT_MAX_CHARS). */
   bestCandidateContextMaxChars: int("BEST_CANDIDATE_CONTEXT_MAX_CHARS", 15_000),
+  bestCandidateHistoryMessages: int("BEST_CANDIDATE_HISTORY_MESSAGES", 6),
   /** Panjang maksimum memori proyek. */
   projectMemoryMaxChars: int("PROJECT_MEMORY_MAX_CHARS", 4_000),
   systemPrompt:

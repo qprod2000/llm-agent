@@ -112,6 +112,7 @@ export async function POST(req: Request) {
         judgeSystemPrompt: context ? `${BEST_JUDGE_PROMPT}\n\n${context}` : BEST_JUDGE_PROMPT,
         timeoutMs: env.bestCandidateTimeoutMs,
         discussionRounds: cfg.best.discussionRounds,
+        candidateHistoryMessages: env.bestCandidateHistoryMessages,
       }
     : undefined;
 
