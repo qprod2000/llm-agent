@@ -1,12 +1,15 @@
 // Mode chat. "agent": model dengan tool (MCP, gambar). "uncensored": model
 // tanpa tool calling (mis. Venice Uncensored), jadi tool tidak dikirim sama
 // sekali. "best": beberapa model menjawab paralel, lalu juri menulis satu
-// jawaban akhir. Mode hanya tersedia jika daftar modelnya diisi di env.
+// jawaban akhir. "best_uncensored": sama, tapi calon dan jurinya model
+// uncensored. Mode hanya tersedia jika daftar modelnya diisi di env.
 // Server-only: membaca process.env lewat lib/env.
 
 import { env } from "@/lib/env";
 
-export const CHAT_MODES = ["agent", "uncensored", "best"] as const;
+export const CHAT_MODES = ["agent", "uncensored", "best", "best_uncensored"] as const;
+/** Mode yang memakai banyak model sekaligus (tidak dipakai Storyboard). */
+export const MULTI_MODEL_MODES: readonly ChatMode[] = ["best", "best_uncensored"];
 export type ChatMode = (typeof CHAT_MODES)[number];
 
 export type ModeConfig = {
@@ -29,6 +32,17 @@ export function modeConfig(mode: ChatMode): ModeConfig {
       tools: false,
       systemPrompt: env.systemPromptBest,
       best: { candidates: env.modelsBest, judgeModels },
+    };
+  }
+  if (mode === "best_uncensored") {
+    const judgeModels = env.judgeModelsUncensored;
+    const ok = env.modelsBestUncensored.length >= 2 && judgeModels.length > 0;
+    return {
+      mode,
+      models: ok ? judgeModels : [],
+      tools: false,
+      systemPrompt: env.systemPromptUncensored,
+      best: { candidates: env.modelsBestUncensored, judgeModels },
     };
   }
   if (mode === "uncensored") {

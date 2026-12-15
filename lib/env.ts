@@ -21,6 +21,12 @@ export const env = {
   modelsUncensored: list("LLM_MODELS_UNCENSORED"),
   /** Mode "best": tiap entri satu model calon (dipanggil paralel). Minimal 2 agar mode tersedia. */
   modelsBest: list("LLM_MODELS_BEST"),
+  /** Mode "best_uncensored": calon dari model uncensored. Kosong = LLM_MODELS_UNCENSORED. */
+  modelsBestUncensored:
+    list("LLM_MODELS_BEST_UNCENSORED").length > 0 ? list("LLM_MODELS_BEST_UNCENSORED") : list("LLM_MODELS_UNCENSORED"),
+  /** Juri mode "best_uncensored" (urut fallback). Kosong = LLM_MODELS_UNCENSORED. */
+  judgeModelsUncensored:
+    list("LLM_JUDGE_MODELS_UNCENSORED").length > 0 ? list("LLM_JUDGE_MODELS_UNCENSORED") : list("LLM_MODELS_UNCENSORED"),
   /** Storyboard dengan pilihan "Model standar" (urut fallback). Kosong = LLM_MODELS. */
   modelsStory: list("LLM_MODELS_STORY"),
   /** Juri mode "best" (urut fallback). Kosong = LLM_MODELS. */

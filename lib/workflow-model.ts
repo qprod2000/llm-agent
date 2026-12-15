@@ -59,6 +59,8 @@ export class OpenRouterWorkflowModel implements LanguageModelV4 {
         const veniceId = id.slice(VENICE_PREFIX.length);
         groups.push(lazy(() => veniceModel(veniceId)));
       } else {
+        // Satu request OpenRouter paling banyak 3 model (batas parameter `models`).
+        if (pending.length === 3) flush();
         pending.push(id);
       }
     }

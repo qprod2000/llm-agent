@@ -22,7 +22,7 @@ const bodySchema = z.object({
     .max(40),
   preset: z.string().max(40),
   // Mode model AI Chat: "agent" atau "uncensored".
-  mode: z.enum(CHAT_MODES).exclude(["best"]).optional(),
+  mode: z.enum(CHAT_MODES).exclude(["best", "best_uncensored"]).optional(),
   temperature: z.number().optional(),
   notes: z.string().optional(),
 });

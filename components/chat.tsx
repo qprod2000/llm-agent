@@ -11,11 +11,12 @@ import remarkGfm from "remark-gfm";
 import type { AppUIMessage } from "@/lib/chats";
 
 // Sama dengan CHAT_MODES di lib/modes.ts (modul itu server-only).
-type ChatMode = "agent" | "uncensored" | "best";
+type ChatMode = "agent" | "uncensored" | "best" | "best_uncensored";
 const MODE_LABEL: Record<ChatMode, string> = {
   agent: "Agent (pakai tool)",
   uncensored: "Uncensored (tanpa tool)",
   best: "Jawaban terbaik (beberapa model)",
+  best_uncensored: "Jawaban terbaik uncensored",
 };
 
 function errorFromResponse(message: string): string {
