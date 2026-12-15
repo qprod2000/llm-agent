@@ -7,6 +7,21 @@ import { useSyncExternalStore } from 'react';
 export const HUB_URL = 'https://server.adua.my.id';
 export const EXPLORER_URL = 'https://file-explorer.adua.my.id';
 
+// Keluar dari CloudHub: akhiri sesi Cloudflare Access di domain servis ini,
+// lalu ke halaman muka dengan ?keluar=1 yang mengakhiri sesi di semua layanan
+// lain dan menampilkan halaman muka dalam keadaan belum masuk.
+export async function logoutCloudHub(): Promise<void> {
+  try {
+    await Promise.race([
+      fetch('/cdn-cgi/access/logout', { redirect: 'manual', cache: 'no-store', credentials: 'same-origin' }),
+      new Promise((r) => setTimeout(r, 2500)),
+    ]);
+  } catch {
+    // tetap lanjut ke halaman muka
+  }
+  location.href = `${HUB_URL}/?keluar=1`;
+}
+
 export type HubService = { id: string; up: boolean; status: number | null; ms: number };
 export type HubStorage = { usedBytes: number; files: number; limitBytes: number };
 export type HubUptime = {

@@ -62,3 +62,9 @@
 .hk-minibar { width: 20px; height: 4px; border-radius: 999px; background: #334155; overflow: hidden; display: block; }
 .hk-minibar > span { display: block; height: 100%; }
 .hk-rail-uptime { margin-top: 8px; font-size: 10px; font-weight: 700; font-family: var(--font-hub-mono, ui-monospace, monospace); background: none; border: 0; cursor: pointer; }
+
+.hk-logout { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 0 8px; padding: 8px 12px; border-radius: 10px; border: 1px solid #334155; background: none; color: #cbd5e1; font: inherit; font-size: 13px; cursor: pointer; transition: border-color .15s, color .15s; }
+.hk-logout:hover { border-color: rgba(251, 113, 133, .6); color: #fda4af; }
+.hk-logout:disabled { opacity: .6; cursor: default; }
+.hk-logout-tile { color: #94a3b8; cursor: pointer; margin-top: 4px; }
+.hk-logout-tile:hover { color: #fda4af; border-color: rgba(251, 113, 133, .6); }

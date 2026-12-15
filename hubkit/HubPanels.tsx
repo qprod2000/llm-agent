@@ -4,12 +4,13 @@
 // muka server.adua.my.id: Layanan Aktif, Penyimpanan, Uptime 24 jam, plus
 // versi rel ikon saat sidebar dilipat. Gaya di hubkit.css (awalan hk-).
 
-import React from 'react';
-import { ChevronRight, FolderOpen, HardDrive, MessageSquare, Music, RefreshCw, TrendingUp } from 'lucide-react';
+import React, { useState } from 'react';
+import { ChevronRight, FolderOpen, HardDrive, Loader2, LogOut, MessageSquare, Music, RefreshCw, TrendingUp } from 'lucide-react';
 import {
   EXPLORER_URL,
   formatBytes,
   formatPercent,
+  logoutCloudHub,
   refreshHub,
   storageTone,
   uptimeTone,
@@ -181,6 +182,26 @@ export function UptimeCard() {
   );
 }
 
+// Tombol Keluar (sesi CloudHub berlaku untuk semua layanan).
+export function LogoutButton({ compact }: { compact?: boolean }) {
+  const [busy, setBusy] = useState(false);
+  const go = () => {
+    setBusy(true);
+    void logoutCloudHub();
+  };
+  const Icon = busy ? Loader2 : LogOut;
+  return compact ? (
+    <button type="button" onClick={go} disabled={busy} title="Keluar dari CloudHub" aria-label="Keluar dari CloudHub" className="hk-tile hk-tile-btn hk-logout-tile">
+      <Icon size={15} className={busy ? 'hk-spin' : undefined} />
+    </button>
+  ) : (
+    <button type="button" onClick={go} disabled={busy} className="hk-logout">
+      <Icon size={14} className={busy ? 'hk-spin' : undefined} />
+      {busy ? 'Keluar…' : 'Keluar'}
+    </button>
+  );
+}
+
 // Semua panel bersama, urutan sama dengan halaman muka.
 export function HubPanels(props: { current?: ServiceId; storage?: HubStorage | null; onNavigate?: () => void; storageHref?: string; onStorageClick?: (e: React.MouseEvent) => void }) {
   return (
@@ -188,6 +209,7 @@ export function HubPanels(props: { current?: ServiceId; storage?: HubStorage | n
       <ActiveServices current={props.current} onNavigate={props.onNavigate} />
       <StorageCard override={props.storage} href={props.storageHref} onClick={props.onStorageClick} />
       <UptimeCard />
+      <LogoutButton />
     </div>
   );
 }
@@ -234,6 +256,7 @@ export function HubRail({ current, storage, onExpand }: { current?: ServiceId; s
           {formatPercent(u)}
         </button>
       )}
+      <LogoutButton compact />
     </div>
   );
 }
