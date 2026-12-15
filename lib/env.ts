@@ -37,6 +37,9 @@ export const env = {
   asrModel: process.env.VENICE_ASR_MODEL || "openai/whisper-large-v3",
   /** Batas waktu tiap calon mode "best"; calon yang lewat dipakai bila sudah cukup panjang. */
   bestCandidateTimeoutMs: int("BEST_CANDIDATE_TIMEOUT_SECONDS", 45) * 1000,
+  /** Putaran diskusi antar model calon sebelum juri (0 = tanpa diskusi). */
+  bestDiscussionRounds: Math.min(int("BEST_DISCUSSION_ROUNDS", 0), 3),
+  bestUncensoredDiscussionRounds: Math.min(int("BEST_UNCENSORED_DISCUSSION_ROUNDS", 1), 3),
   maxSteps: int("MAX_STEPS", 6),
   /** Batas waktu satu run. Workflow yang masih jalan melewati ini dibatalkan. */
   maxRunSeconds: int("MAX_RUN_SECONDS", 900),

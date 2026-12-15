@@ -18,7 +18,7 @@ export type ModeConfig = {
   tools: boolean;
   systemPrompt: string;
   /** Hanya mode "best": model calon (satu per entri) dan model juri. */
-  best?: { candidates: string[]; judgeModels: string[] };
+  best?: { candidates: string[]; judgeModels: string[]; discussionRounds: number };
 };
 
 export function modeConfig(mode: ChatMode): ModeConfig {
@@ -31,7 +31,7 @@ export function modeConfig(mode: ChatMode): ModeConfig {
       models: ok ? judgeModels : [],
       tools: false,
       systemPrompt: env.systemPromptBest,
-      best: { candidates: env.modelsBest, judgeModels },
+      best: { candidates: env.modelsBest, judgeModels, discussionRounds: env.bestDiscussionRounds },
     };
   }
   if (mode === "best_uncensored") {
@@ -42,7 +42,7 @@ export function modeConfig(mode: ChatMode): ModeConfig {
       models: ok ? judgeModels : [],
       tools: false,
       systemPrompt: env.systemPromptUncensored,
-      best: { candidates: env.modelsBestUncensored, judgeModels },
+      best: { candidates: env.modelsBestUncensored, judgeModels, discussionRounds: env.bestUncensoredDiscussionRounds },
     };
   }
   if (mode === "uncensored") {

@@ -10,6 +10,7 @@ import { db, schema } from "@/lib/db";
 import { generateImageFile } from "@/lib/tools/image";
 import { runWithLedger } from "@/lib/tools/ledger";
 import { callMcpTool, listMcpTools, type McpToolDef } from "@/lib/tools/mcp";
+import { buildDiscussionPrompt } from "@/lib/best";
 import { OpenRouterWorkflowModel } from "@/lib/workflow-model";
 
 const { runs, projects } = schema;
@@ -197,6 +198,57 @@ export async function updateProjectMemoryStep(args: {
 
 export type BestCandidate = { model: string; text: string; truncated: boolean };
 
+type Usage = { inputTokens: number; outputTokens: number; totalTokens: number };
+
+/** Satu model calon menjawab (tanpa tool, tanpa mode berpikir). */
+async function runCandidate(
+  model: string,
+  system: string,
+  messages: ModelMessage[],
+  timeoutMs: number,
+  usage: Usage,
+): Promise<BestCandidate | null> {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), timeoutMs);
+  let text = "";
+  try {
+    const res = streamText({
+      model: new OpenRouterWorkflowModel([model]),
+      system,
+      messages,
+      maxOutputTokens: 1500,
+      maxRetries: 0,
+      abortSignal: abort.signal,
+      providerOptions: {
+        venice: { venice_parameters: { disable_thinking: true } },
+        openrouter: { reasoning: { enabled: false } },
+      },
+      onError: () => {},
+    });
+    for await (const delta of res.textStream) text += delta;
+    if (abort.signal.aborted) throw new Error("timeout");
+    const u = await res.totalUsage;
+    usage.inputTokens += u.inputTokens ?? 0;
+    usage.outputTokens += u.outputTokens ?? 0;
+    usage.totalTokens += u.totalTokens ?? (u.inputTokens ?? 0) + (u.outputTokens ?? 0);
+    text = text.trim();
+    return text ? { model, text, truncated: false } : null;
+  } catch (e) {
+    text = text.trim();
+    if (abort.signal.aborted && text.length >= BEST_MIN_PARTIAL_CHARS) {
+      // Perkiraan kasar token output untuk calon yang dihentikan.
+      const est = Math.ceil(text.length / 4);
+      usage.outputTokens += est;
+      usage.totalTokens += est;
+      return { model, text, truncated: true };
+    }
+    console.warn(`[best_candidate] ${model} gagal: ${(e instanceof Error ? e.message : String(e)).slice(0, 200)}`);
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * Mode "Jawaban terbaik": setiap model calon menjawab paralel (tanpa tool,
  * tanpa mode berpikir, jawaban padat). Calon yang melewati batas waktu tetap
@@ -209,58 +261,53 @@ export async function bestCandidatesStep(args: {
   system: string;
   messages: ModelMessage[];
   timeoutMs: number;
-}): Promise<{ results: BestCandidate[]; usage: { inputTokens: number; outputTokens: number; totalTokens: number } }> {
+}): Promise<{ results: BestCandidate[]; usage: Usage }> {
   "use step";
   const usage = { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
   const started = Date.now();
   const settled = await Promise.all(
-    args.candidates.map(async (model): Promise<BestCandidate | null> => {
-      const abort = new AbortController();
-      const timer = setTimeout(() => abort.abort(), args.timeoutMs);
-      let text = "";
-      try {
-        const res = streamText({
-          model: new OpenRouterWorkflowModel([model]),
-          system: args.system,
-          messages: args.messages,
-          maxOutputTokens: 1500,
-          maxRetries: 0,
-          abortSignal: abort.signal,
-          providerOptions: {
-            venice: { venice_parameters: { disable_thinking: true } },
-            openrouter: { reasoning: { enabled: false } },
-          },
-          onError: () => {},
-        });
-        for await (const delta of res.textStream) text += delta;
-        if (abort.signal.aborted) throw new Error("timeout");
-        const u = await res.totalUsage;
-        usage.inputTokens += u.inputTokens ?? 0;
-        usage.outputTokens += u.outputTokens ?? 0;
-        usage.totalTokens += u.totalTokens ?? (u.inputTokens ?? 0) + (u.outputTokens ?? 0);
-        text = text.trim();
-        return text ? { model, text, truncated: false } : null;
-      } catch (e) {
-        text = text.trim();
-        if (abort.signal.aborted && text.length >= BEST_MIN_PARTIAL_CHARS) {
-          // Perkiraan kasar token output untuk calon yang dihentikan.
-          const est = Math.ceil(text.length / 4);
-          usage.outputTokens += est;
-          usage.totalTokens += est;
-          return { model, text, truncated: true };
-        }
-        console.warn(`[best_candidate] ${model} gagal: ${(e instanceof Error ? e.message : String(e)).slice(0, 200)}`);
-        return null;
-      } finally {
-        clearTimeout(timer);
-      }
-    }),
+    args.candidates.map((model) => runCandidate(model, args.system, args.messages, args.timeoutMs, usage)),
   );
   const results = settled.filter((r): r is BestCandidate => r !== null);
   console.log(
     `[best_candidates] ${JSON.stringify({ runId: args.runId, asked: args.candidates.length, ok: results.filter((r) => !r.truncated).length, truncated: results.filter((r) => r.truncated).length, durationMs: Date.now() - started, ...usage })}`,
   );
   return { results, usage };
+}
+
+/**
+ * Satu putaran diskusi: tiap model membaca jawaban model lain, lalu menulis
+ * tanggapan dan jawaban perbaikannya sendiri (paralel). Model yang gagal di
+ * putaran ini tetap memakai jawaban sebelumnya.
+ */
+export async function bestDiscussionStep(args: {
+  runId: string;
+  round: number;
+  previous: BestCandidate[];
+  system: string;
+  messages: ModelMessage[];
+  timeoutMs: number;
+}): Promise<{ results: BestCandidate[]; usage: Usage }> {
+  "use step";
+  const usage = { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
+  const started = Date.now();
+  const revised = await Promise.all(
+    args.previous.map(async (own, i) => {
+      const peers = args.previous.filter((_, j) => j !== i);
+      const prompt = buildDiscussionPrompt(peers);
+      const messages: ModelMessage[] = [
+        ...args.messages,
+        { role: "assistant", content: own.text },
+        { role: "user", content: prompt },
+      ];
+      return (await runCandidate(own.model, args.system, messages, args.timeoutMs, usage)) ?? own;
+    }),
+  );
+  const changed = revised.filter((r, i) => r !== args.previous[i]).length;
+  console.log(
+    `[best_discussion] ${JSON.stringify({ runId: args.runId, round: args.round, models: args.previous.length, revised: changed, durationMs: Date.now() - started, ...usage })}`,
+  );
+  return { results: revised, usage };
 }
 
 const BEST_MIN_PARTIAL_CHARS = 200;

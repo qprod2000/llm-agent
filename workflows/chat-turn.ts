@@ -8,6 +8,7 @@ import { IMAGE_TOOL } from "@/lib/tools/image-def";
 import { OpenRouterWorkflowModel } from "@/lib/workflow-model";
 import {
   bestCandidatesStep,
+  bestDiscussionStep,
   callMcpToolStep,
   finishTurnStep,
   generateImageStep,
@@ -36,7 +37,7 @@ export type ChatTurnInput = {
    * Mode "Jawaban terbaik": model calon menjawab dulu (systemPrompt), lalu
    * juri (models) menulis jawaban akhir dengan judgeSystemPrompt.
    */
-  best?: { candidates: string[]; judgeSystemPrompt: string; timeoutMs: number };
+  best?: { candidates: string[]; judgeSystemPrompt: string; timeoutMs: number; discussionRounds?: number };
 };
 
 /**
@@ -88,17 +89,37 @@ export async function chatTurn(input: ChatTurnInput) {
   let bestCount = 0;
   let judgeMessages: Array<{ role: "user"; content: string }> | null = null;
   if (input.best) {
+    const candidateMessages = await convertToModelMessages(plainHistory, { ignoreIncompleteToolCalls: true });
     const cand = await bestCandidatesStep({
       runId,
       candidates: input.best.candidates,
       system: `${input.systemPrompt}\n\n${BEST_CANDIDATE_NOTE}`,
-      messages: await convertToModelMessages(plainHistory, { ignoreIncompleteToolCalls: true }),
+      messages: candidateMessages,
       timeoutMs: input.best.timeoutMs,
     });
     bestUsage = cand.usage;
-    bestCount = cand.results.length;
+    let results = cand.results;
+    // Diskusi: tiap model menanggapi jawaban model lain (butuh minimal 2 peserta).
+    const rounds = results.length >= 2 ? (input.best.discussionRounds ?? 0) : 0;
+    for (let round = 1; round <= rounds; round++) {
+      const disc = await bestDiscussionStep({
+        runId,
+        round,
+        previous: results,
+        system: `${input.systemPrompt}\n\n${BEST_CANDIDATE_NOTE}`,
+        messages: candidateMessages,
+        timeoutMs: input.best.timeoutMs,
+      });
+      results = disc.results;
+      bestUsage = {
+        inputTokens: bestUsage.inputTokens + disc.usage.inputTokens,
+        outputTokens: bestUsage.outputTokens + disc.usage.outputTokens,
+        totalTokens: bestUsage.totalTokens + disc.usage.totalTokens,
+      };
+    }
+    bestCount = results.length;
     if (bestCount > 0) {
-      judgeMessages = [{ role: "user", content: buildJudgeInput(plainHistory, cand.results) }];
+      judgeMessages = [{ role: "user", content: buildJudgeInput(plainHistory, results, rounds) }];
     }
   }
 
@@ -141,7 +162,8 @@ export async function chatTurn(input: ChatTurnInput) {
     outputTokens: (result.totalUsage.outputTokens ?? 0) + bestUsage.outputTokens,
     totalTokens: (result.totalUsage.totalTokens ?? 0) + bestUsage.totalTokens,
   };
-  const shownModel = input.best && modelServed ? `${modelServed} · terbaik dari ${bestCount} model` : modelServed;
+  const discussed = input.best?.discussionRounds && bestCount >= 2 ? `, ${input.best.discussionRounds} putaran diskusi` : "";
+  const shownModel = input.best && modelServed ? `${modelServed} · terbaik dari ${bestCount} model${discussed}` : modelServed;
   const status = result.error ? "failed" : "done";
 
   await finishTurnStep({
