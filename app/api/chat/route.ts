@@ -101,9 +101,14 @@ export async function POST(req: Request) {
     : (chat.title ?? "");
   const context = projectId ? await projectContext(projectId, query) : "";
   const systemPrompt = context ? `${cfg.systemPrompt}\n\n${context}` : cfg.systemPrompt;
+  // Mode jawaban terbaik: model calon (dipanggil berkali-kali) mendapat kutipan
+  // proyek yang lebih ringkas; juri tetap mendapat kutipan penuh.
+  const candidateContext =
+    cfg.best && projectId ? await projectContext(projectId, query, env.bestCandidateContextMaxChars) : context;
   const best = cfg.best
     ? {
         candidates: cfg.best.candidates,
+        candidateSystemPrompt: candidateContext ? `${cfg.systemPrompt}\n\n${candidateContext}` : cfg.systemPrompt,
         judgeSystemPrompt: context ? `${BEST_JUDGE_PROMPT}\n\n${context}` : BEST_JUDGE_PROMPT,
         timeoutMs: env.bestCandidateTimeoutMs,
         discussionRounds: cfg.best.discussionRounds,

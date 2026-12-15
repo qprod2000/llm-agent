@@ -101,7 +101,7 @@ export async function listProjectChats(projectId: string) {
  * Bagian system prompt untuk chat di proyek: instruksi, memori, lalu file
  * pengetahuan. Isi file adalah data dari user, bukan instruksi sistem.
  */
-export async function projectContext(projectId: string, query = ""): Promise<string> {
+export async function projectContext(projectId: string, query = "", maxChars = env.projectContextMaxChars): Promise<string> {
   const [p] = await db().select().from(projects).where(eq(projects.id, projectId));
   if (!p) return "";
   const files = await db()
@@ -120,7 +120,7 @@ export async function projectContext(projectId: string, query = ""): Promise<str
   }
   let knowledge = { total: 0, sent: 0, excerpts: false };
   if (files.length > 0) {
-    const picked = pickKnowledge(files, query, env.projectContextMaxChars);
+    const picked = pickKnowledge(files, query, maxChars);
     knowledge = { total: picked.total, sent: picked.sent, excerpts: picked.excerpts };
     const intro = picked.excerpts
       ? `Dokumen yang diunggah user untuk proyek ini. Totalnya ${picked.total.toLocaleString("id-ID")} karakter, terlalu besar untuk dikirim semua, jadi di bawah ini hanya KUTIPAN yang paling relevan dengan pesan terakhir user ("[…]" = bagian yang dilewati). Bila jawaban butuh bagian lain yang tidak ada di kutipan, katakan terus terang dan minta user menyebut topik, nama dokumen, atau halamannya.\nDaftar semua dokumen: ${files.map((f) => f.name).join("; ")}`

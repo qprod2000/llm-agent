@@ -37,7 +37,14 @@ export type ChatTurnInput = {
    * Mode "Jawaban terbaik": model calon menjawab dulu (systemPrompt), lalu
    * juri (models) menulis jawaban akhir dengan judgeSystemPrompt.
    */
-  best?: { candidates: string[]; judgeSystemPrompt: string; timeoutMs: number; discussionRounds?: number };
+  best?: {
+    candidates: string[];
+    /** System prompt model calon (kutipan proyek lebih ringkas). Kosong = systemPrompt. */
+    candidateSystemPrompt?: string;
+    judgeSystemPrompt: string;
+    timeoutMs: number;
+    discussionRounds?: number;
+  };
 };
 
 /**
@@ -89,11 +96,12 @@ export async function chatTurn(input: ChatTurnInput) {
   let bestCount = 0;
   let judgeMessages: Array<{ role: "user"; content: string }> | null = null;
   if (input.best) {
+    const candidateSystem = `${input.best.candidateSystemPrompt ?? input.systemPrompt}\n\n${BEST_CANDIDATE_NOTE}`;
     const candidateMessages = await convertToModelMessages(plainHistory, { ignoreIncompleteToolCalls: true });
     const cand = await bestCandidatesStep({
       runId,
       candidates: input.best.candidates,
-      system: `${input.systemPrompt}\n\n${BEST_CANDIDATE_NOTE}`,
+      system: candidateSystem,
       messages: candidateMessages,
       timeoutMs: input.best.timeoutMs,
     });
@@ -106,7 +114,7 @@ export async function chatTurn(input: ChatTurnInput) {
         runId,
         round,
         previous: results,
-        system: `${input.systemPrompt}\n\n${BEST_CANDIDATE_NOTE}`,
+        system: candidateSystem,
         messages: candidateMessages,
         timeoutMs: input.best.timeoutMs,
       });
