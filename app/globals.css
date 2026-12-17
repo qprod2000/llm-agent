@@ -30,7 +30,25 @@ button:disabled { opacity: .5; cursor: default; }
 .messages { flex: 1; min-height: 0; overflow-y: auto; padding: 24px; display: flex; flex-direction: column; gap: 16px; }
 .msg { max-width: 760px; width: 100%; margin: 0 auto; }
 .msg.user .bubble { background: var(--user); border-radius: 12px; padding: 10px 14px; margin-left: auto; width: fit-content; max-width: 100%; white-space: pre-wrap; }
-.msg .meta { color: var(--muted); font-size: 12px; margin-top: 4px; }
+.msg .meta { color: var(--muted); font-size: 12px; margin-top: 4px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.copy-btn { background: transparent; border: 1px solid transparent; color: var(--muted); font-size: 12px; padding: 2px 6px; border-radius: 6px; cursor: pointer; }
+.copy-btn:hover { color: var(--text); border-color: var(--border); background: var(--panel); }
+.progress { border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; margin: 4px 0 8px; font-size: 13px; color: var(--muted); }
+.progress.done summary { cursor: pointer; }
+.progress-head { display: flex; align-items: center; gap: 8px; color: var(--text); }
+.steps { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.steps li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; animation: step-in .25s ease-out; }
+.steps li.active { color: var(--text); }
+.steps.sub { width: 100%; margin: 2px 0 2px 22px; font-size: 12px; }
+.step-icon { width: 14px; text-align: center; font-size: 12px; }
+.step-icon.ok { color: #34d399; }
+.step-icon.fail { color: #f87171; }
+.step-spin { width: 12px; height: 12px; margin: 0 1px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; flex: none; }
+.shimmer { background: linear-gradient(90deg, var(--muted) 0%, var(--text) 50%, var(--muted) 100%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: shimmer 1.6s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@keyframes step-in { from { opacity: 0; transform: translateY(-2px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .step-spin, .shimmer, .steps li { animation: none; } .shimmer { color: var(--text); } }
 .md pre { background: var(--panel); padding: 12px; border-radius: 8px; overflow-x: auto; }
 .md code { font-family: ui-monospace, monospace; font-size: 13px; }
 .md table { border-collapse: collapse; } .md td, .md th { border: 1px solid var(--border); padding: 4px 8px; }

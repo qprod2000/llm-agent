@@ -4,17 +4,53 @@
 
 import { generateText, type ModelMessage, streamText } from "ai";
 import { and, eq, sql } from "drizzle-orm";
-import { FatalError } from "workflow";
+import { FatalError, getWritable } from "workflow";
 import { type AppUIMessage, upsertAssistantMessage } from "@/lib/chats";
 import { db, schema } from "@/lib/db";
 import { generateImageFile } from "@/lib/tools/image";
 import { runWithLedger } from "@/lib/tools/ledger";
 import { callMcpTool, listMcpTools, type McpToolDef } from "@/lib/tools/mcp";
 import { webSearch, type WebSearchResult } from "@/lib/tools/web";
-import { buildDiscussionPrompt } from "@/lib/best";
+import { buildDiscussionPrompt, shortModelName } from "@/lib/best";
+import { PROGRESS_NAMESPACE, type ProgressEvent } from "@/lib/progress";
 import { OpenRouterWorkflowModel } from "@/lib/workflow-model";
 
 const { runs, projects } = schema;
+
+/**
+ * Penulis progres untuk satu step. Penulisan diantrikan (satu writer per
+ * step) dan tidak pernah menggagalkan step: progres hanya tampilan.
+ */
+function progressWriter() {
+  let writer: WritableStreamDefaultWriter<ProgressEvent> | null = null;
+  try {
+    writer = getWritable<ProgressEvent>({ namespace: PROGRESS_NAMESPACE }).getWriter();
+  } catch {}
+  let chain: Promise<void> = Promise.resolve();
+  return {
+    emit(ev: ProgressEvent): void {
+      const w = writer;
+      if (!w) return;
+      chain = chain.then(() => w.write(ev)).catch(() => {});
+    },
+    async release(): Promise<void> {
+      await chain;
+      try {
+        writer?.releaseLock();
+      } catch {}
+    },
+  };
+}
+
+const secs = (ms: number) => `${Math.max(1, Math.round(ms / 1000))} dtk`;
+
+/** Satu event progres dari workflow (mis. "Menyusun jawaban akhir"). */
+export async function progressStep(ev: ProgressEvent) {
+  "use step";
+  const p = progressWriter();
+  p.emit(ev);
+  await p.release();
+}
 
 export async function listMcpToolsStep(): Promise<McpToolDef[]> {
   "use step";
@@ -82,8 +118,16 @@ export async function finishTurnStep(args: {
   /** Nama tool yang dipanggil, berurutan (boleh berulang). Hanya untuk log. */
   toolCalls?: string[];
   mode?: string;
+  /** Label akhir untuk tampilan progres (mode jawaban terbaik). */
+  label?: string;
 }) {
   "use step";
+  // Tutup stream progres agar pembacanya (tampilan langkah di chat) selesai.
+  try {
+    const writer = getWritable<ProgressEvent>({ namespace: PROGRESS_NAMESPACE }).getWriter();
+    if (args.label) await writer.write({ kind: "label", text: args.label });
+    await writer.close();
+  } catch {}
   if (args.message && args.message.parts.length > 0) {
     await upsertAssistantMessage(args.chatId, args.message);
   }
@@ -294,10 +338,29 @@ export async function bestCandidatesStep(args: {
   "use step";
   const usage = { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
   const started = Date.now();
+  const p = progressWriter();
+  p.emit({ kind: "step", id: "cand", status: "run", text: `${args.candidates.length} model menjawab paralel…` });
   const settled = await Promise.all(
-    args.candidates.map((model) => runCandidate(model, args.system, args.messages, args.timeoutMs, usage)),
+    args.candidates.map(async (model) => {
+      const r = await runCandidate(model, args.system, args.messages, args.timeoutMs, usage);
+      const name = shortModelName(model);
+      p.emit({
+        kind: "step",
+        id: `cand:${model}`,
+        status: r ? "ok" : "fail",
+        text: r ? `${name} selesai${r.truncated ? " (terpotong)" : ""} · ${secs(Date.now() - started)}` : `${name} gagal`,
+      });
+      return r;
+    }),
   );
   const results = settled.filter((r): r is BestCandidate => r !== null);
+  p.emit({
+    kind: "step",
+    id: "cand",
+    status: results.length > 0 ? "ok" : "fail",
+    text: `${results.length} dari ${args.candidates.length} model menjawab · ${secs(Date.now() - started)}`,
+  });
+  await p.release();
   console.log(
     `[best_candidates] ${JSON.stringify({ runId: args.runId, asked: args.candidates.length, ok: results.filter((r) => !r.truncated).length, truncated: results.filter((r) => r.truncated).length, durationMs: Date.now() - started, ...usage })}`,
   );
@@ -320,6 +383,9 @@ export async function bestDiscussionStep(args: {
   "use step";
   const usage = { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
   const started = Date.now();
+  const p = progressWriter();
+  const id = `disc${args.round}`;
+  p.emit({ kind: "step", id, status: "run", text: `Diskusi antar model, putaran ${args.round}…` });
   const revised = await Promise.all(
     args.previous.map(async (own, i) => {
       const peers = args.previous.filter((_, j) => j !== i);
@@ -333,6 +399,8 @@ export async function bestDiscussionStep(args: {
     }),
   );
   const changed = revised.filter((r, i) => r !== args.previous[i]).length;
+  p.emit({ kind: "step", id, status: "ok", text: `Diskusi putaran ${args.round}: ${changed} model merevisi jawaban · ${secs(Date.now() - started)}` });
+  await p.release();
   console.log(
     `[best_discussion] ${JSON.stringify({ runId: args.runId, round: args.round, models: args.previous.length, revised: changed, durationMs: Date.now() - started, ...usage })}`,
   );
@@ -388,6 +456,8 @@ export async function classifyQuestionStep(args: {
 }): Promise<QuestionVerdict> {
   "use step";
   const started = Date.now();
+  const p = progressWriter();
+  p.emit({ kind: "step", id: "classify", status: "run", text: "Menilai pertanyaan…" });
   const today = todayWib();
   const question = args.question.slice(0, 4000);
   let out: QuestionVerdict;
@@ -426,6 +496,13 @@ export async function classifyQuestionStep(args: {
     out = { heavy: HEAVY_HINT.test(question), web, queries: web ? [question.slice(0, 300)] : [], by: "keyword", today };
   }
   if (!out.web) out.queries = [];
+  p.emit({
+    kind: "step",
+    id: "classify",
+    status: "ok",
+    text: `Pertanyaan ${out.heavy ? "berat" : "ringan"}${out.web ? " · perlu info terbaru" : ""}`,
+  });
+  await p.release();
   console.log(
     `[classify] ${JSON.stringify({ runId: args.runId, heavy: out.heavy, web: out.web, queries: out.queries.length, by: out.by, durationMs: Date.now() - started })}`,
   );
@@ -442,12 +519,21 @@ export async function webSearchStep(args: {
 }): Promise<WebSearchResult> {
   "use step";
   const started = Date.now();
+  const p = progressWriter();
+  p.emit({ kind: "step", id: "web", status: "run", text: `Mencari di web: ${args.queries.map((q) => `“${q}”`).join(", ")}` });
   let out: WebSearchResult;
   try {
     out = await webSearch(args.tool, args.queries, args.perQuery, args.maxChars);
   } catch (e) {
     out = { text: "", sources: [], errors: [(e instanceof Error ? e.message : String(e)).slice(0, 200)] };
   }
+  p.emit({
+    kind: "step",
+    id: "web",
+    status: out.text ? "ok" : "fail",
+    text: out.text ? `Menemukan ${out.sources.length} sumber web · ${secs(Date.now() - started)}` : "Pencarian web gagal, lanjut tanpa web",
+  });
+  await p.release();
   console.log(
     `[web_search] ${JSON.stringify({ runId: args.runId, queries: args.queries.length, sources: out.sources.length, chars: out.text.length, errors: out.errors, durationMs: Date.now() - started })}`,
   );

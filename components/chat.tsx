@@ -5,10 +5,11 @@ import { WorkflowChatTransport } from "@ai-sdk/workflow/client";
 import { getToolOrDynamicToolName, isToolUIPart } from "ai";
 import Link from "next/link";
 import { moveChat, Sidebar, useSidebarData } from "@/components/sidebar";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { AppUIMessage } from "@/lib/chats";
+import type { ProgressEvent } from "@/lib/progress";
 
 // Sama dengan CHAT_MODES di lib/modes.ts (modul itu server-only).
 type ChatMode = "agent" | "uncensored" | "best" | "best_uncensored";
@@ -40,7 +41,157 @@ function imageUrl(output: unknown): string | null {
   return null;
 }
 
-function MessageView({ message }: { message: AppUIMessage }) {
+function messageText(message: AppUIMessage): string {
+  return message.parts
+    .map((p) => (p.type === "text" ? p.text : ""))
+    .filter(Boolean)
+    .join("\n\n")
+    .trim();
+}
+
+function CopyButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      // Cadangan untuk browser yang menolak Clipboard API.
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+    }
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  }
+  return (
+    <button type="button" className="copy-btn" onClick={() => void copy()} title="Salin jawaban (Markdown)">
+      {copied ? "✓ Tersalin" : "⧉ Salin"}
+    </button>
+  );
+}
+
+type Step = { id: string; text: string; status: "run" | "ok" | "fail" };
+
+/**
+ * Progres run yang sedang berjalan (mode jawaban terbaik): dibaca dari
+ * /api/chat/[id]/progress selama jawaban disiapkan. Mulai ulang setiap kali
+ * chat mulai sibuk; tidak diputus saat jawaban selesai agar label akhir
+ * (dikirim saat stream progres ditutup) tetap terbaca.
+ */
+function useProgress(chatId: string, busy: boolean) {
+  const [steps, setSteps] = useState<Step[]>([]);
+  const [label, setLabel] = useState<string | null>(null);
+  const [runKey, setRunKey] = useState(0);
+  const wasBusy = useRef(false);
+
+  useEffect(() => {
+    if (busy && !wasBusy.current) setRunKey((k) => k + 1);
+    wasBusy.current = busy;
+  }, [busy]);
+
+  useEffect(() => {
+    if (runKey === 0) return;
+    setSteps([]);
+    setLabel(null);
+    const ctrl = new AbortController();
+    const handle = (ev: ProgressEvent) => {
+      if (ev.kind === "label") return setLabel(ev.text);
+      setSteps((prev) => {
+        const i = prev.findIndex((s) => s.id === ev.id);
+        const step = { id: ev.id, text: ev.text, status: ev.status };
+        if (i < 0) return [...prev, step];
+        const next = prev.slice();
+        next[i] = step;
+        return next;
+      });
+    };
+    void (async () => {
+      // Run baru belum tentu terdaftar saat request pertama: coba lagi sebentar.
+      for (let attempt = 0; attempt < 40 && !ctrl.signal.aborted; attempt++) {
+        const res = await fetch(`/api/chat/${encodeURIComponent(chatId)}/progress`, {
+          signal: ctrl.signal,
+          cache: "no-store",
+        });
+        if (res.status === 204) {
+          await new Promise((r) => setTimeout(r, 750));
+          continue;
+        }
+        if (!res.ok || !res.body) return;
+        const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+        let buf = "";
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) return;
+          buf += value;
+          let nl = buf.indexOf("\n");
+          while (nl >= 0) {
+            const line = buf.slice(0, nl).trim();
+            buf = buf.slice(nl + 1);
+            if (line) handle(JSON.parse(line) as ProgressEvent);
+            nl = buf.indexOf("\n");
+          }
+        }
+      }
+    })().catch(() => {});
+    return () => ctrl.abort();
+  }, [runKey, chatId]);
+
+  return { steps, label, runKey };
+}
+
+function StepIcon({ status, active }: { status: Step["status"]; active: boolean }) {
+  if (status === "run" && active) return <span className="step-spin" aria-label="berjalan" />;
+  if (status === "fail") return <span className="step-icon fail">✕</span>;
+  return <span className="step-icon ok">✓</span>;
+}
+
+function ProgressPanel({ steps, busy }: { steps: Step[]; busy: boolean }) {
+  const main = steps.filter((s) => !s.id.startsWith("cand:"));
+  const models = steps.filter((s) => s.id.startsWith("cand:"));
+  const current = [...main].reverse().find((s) => s.status === "run");
+  const list = (
+    <ul className="steps">
+      {main.map((s) => (
+        <li key={s.id} className={s.status === "run" && busy ? "active" : undefined}>
+          <StepIcon status={s.status} active={busy} />
+          <span>{s.text}</span>
+          {s.id === "cand" && models.length > 0 && (
+            <ul className="steps sub">
+              {models.map((m) => (
+                <li key={m.id}>
+                  <StepIcon status={m.status} active={busy} />
+                  <span>{m.text}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+  if (busy) {
+    return (
+      <div className="progress">
+        <div className="progress-head">
+          <span className="step-spin" />
+          <span className="shimmer">{current?.text ?? "Menyiapkan jawaban…"}</span>
+        </div>
+        {main.length > 0 && list}
+      </div>
+    );
+  }
+  return (
+    <details className="progress done">
+      <summary>Langkah pengerjaan ({main.length})</summary>
+      {list}
+    </details>
+  );
+}
+
+function MessageView({ message, metaOverride }: { message: AppUIMessage; metaOverride?: string | null }) {
   if (message.role === "user") {
     const text = message.parts.map((p) => (p.type === "text" ? p.text : "")).join("");
     return (
@@ -51,7 +202,7 @@ function MessageView({ message }: { message: AppUIMessage }) {
   }
 
   const tools = message.parts.filter(isToolUIPart).map((p) => getToolOrDynamicToolName(p));
-  const meta = [message.metadata?.model, tools.length > 0 ? `tool: ${[...new Set(tools)].join(", ")}` : null]
+  const meta = [metaOverride ?? message.metadata?.model, tools.length > 0 ? `tool: ${[...new Set(tools)].join(", ")}` : null]
     .filter(Boolean)
     .join(" · ");
 
@@ -83,7 +234,10 @@ function MessageView({ message }: { message: AppUIMessage }) {
         }
         return null;
       })}
-      {meta && <div className="meta">{meta}</div>}
+      <div className="meta">
+        {meta && <span>{meta}</span>}
+        {messageText(message) && <CopyButton text={messageText(message)} />}
+      </div>
     </div>
   );
 }
@@ -169,6 +323,17 @@ export function Chat({
   }, [messages]);
 
   const busy = status === "submitted" || status === "streaming";
+  const progress = useProgress(id, busy);
+  // Pesan user yang memicu run yang sedang/terakhir dipantau: panel langkah
+  // ditampilkan tepat di bawahnya (di atas jawabannya).
+  const anchorRef = useRef<{ key: number; userId: string | null }>({ key: 0, userId: null });
+  if (progress.runKey !== anchorRef.current.key) {
+    anchorRef.current = { key: progress.runKey, userId: messages.findLast((m) => m.role === "user")?.id ?? null };
+  }
+  const anchorId = anchorRef.current.userId;
+  const anchorIdx = anchorId ? messages.findIndex((m) => m.id === anchorId) : -1;
+  const answerIdx = anchorIdx >= 0 && messages[anchorIdx + 1]?.role === "assistant" ? anchorIdx + 1 : -1;
+  const showPanel = anchorIdx >= 0 && (progress.steps.length > 0 || (busy && answerIdx < 0));
   const project = projects.find((p) => p.id === projectId);
   const saved = chatExists || messages.length > 0;
 
@@ -242,8 +407,15 @@ export function Chat({
         </div>
         <div className="messages">
           {messages.length === 0 && <div className="empty">Mulai percakapan.</div>}
-          {messages.map((m) => (
-            <MessageView key={m.id} message={m} />
+          {messages.map((m, i) => (
+            <Fragment key={m.id}>
+              <MessageView message={m} metaOverride={i === answerIdx && !busy ? progress.label : null} />
+              {i === anchorIdx && showPanel && (
+                <div className="msg assistant">
+                  <ProgressPanel steps={progress.steps} busy={busy} />
+                </div>
+              )}
+            </Fragment>
           ))}
           {error && (
             <div className="error">

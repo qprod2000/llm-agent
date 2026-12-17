@@ -2,7 +2,7 @@ import { type ModelCallStreamPart, WorkflowAgent } from "@ai-sdk/workflow";
 import { convertToModelMessages, isStepCount, isToolUIPart, jsonSchema, type ToolSet } from "ai";
 import { getWritable } from "workflow";
 import { buildAssistantMessage } from "@/lib/assistant-message";
-import { BEST_CANDIDATE_NOTE, buildJudgeInput, type WebContext, webContextBlock } from "@/lib/best";
+import { BEST_CANDIDATE_NOTE, buildJudgeInput, shortModelName, type WebContext, webContextBlock } from "@/lib/best";
 import type { AppUIMessage } from "@/lib/chats";
 import { IMAGE_TOOL } from "@/lib/tools/image-def";
 import { OpenRouterWorkflowModel } from "@/lib/workflow-model";
@@ -13,6 +13,7 @@ import {
   classifyQuestionStep,
   finishTurnStep,
   generateImageStep,
+  progressStep,
   updateProjectMemoryStep,
   webSearchStep,
   listMcpToolsStep,
@@ -189,6 +190,16 @@ export async function chatTurn(input: ChatTurnInput) {
     maxRetries: 1,
   });
 
+  if (input.best) {
+    const judge = (useHeavyJudge ? input.best.heavyJudgeModels?.[0] : input.models[0]) ?? "";
+    await progressStep({
+      kind: "step",
+      id: "judge",
+      status: "run",
+      text: judgeMessages ? `Menyusun jawaban akhir · ${shortModelName(judge)}` : `Menjawab langsung · ${shortModelName(judge)}`,
+    });
+  }
+
   let result: Awaited<ReturnType<typeof agent.stream>>;
   try {
     result = await agent.stream({
@@ -234,6 +245,7 @@ export async function chatTurn(input: ChatTurnInput) {
     steps: result.steps.length,
     usage,
     mode: input.mode,
+    label: input.best ? shownModel : undefined,
     toolCalls: result.steps.flatMap((s) => s.toolCalls.map((c) => c.toolName)),
   });
 
