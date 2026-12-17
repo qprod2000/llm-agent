@@ -264,9 +264,10 @@ async function runCandidate(
     }
     const err = streamError ?? e;
     const msg = (err instanceof Error ? err.message : String(err)).slice(0, 300);
-    if (reasoningOff && !abort.signal.aborted && !text && !model.startsWith("venice:")) {
+    // Coba ulang hanya bila error-nya memang soal reasoning (bukan rate limit dll.).
+    if (reasoningOff && !abort.signal.aborted && !text && !model.startsWith("venice:") && /reasoning/i.test(msg)) {
       console.warn(`[best_candidate] ${model} gagal tanpa reasoning (${msg}); coba lagi dengan reasoning minimal`);
-      if (/reasoning/i.test(msg)) learnedReasoningRequired.add(model);
+      learnedReasoningRequired.add(model);
       clearTimeout(timer);
       return runCandidate(model, system, messages, timeoutMs, usage, false);
     }
