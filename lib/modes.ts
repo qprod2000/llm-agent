@@ -18,7 +18,7 @@ export type ModeConfig = {
   tools: boolean;
   systemPrompt: string;
   /** Hanya mode "best": model calon (satu per entri) dan model juri. */
-  best?: { candidates: string[]; judgeModels: string[]; discussionRounds: number };
+  best?: { candidates: string[]; judgeModels: string[]; heavyJudgeModels: string[]; discussionRounds: number };
 };
 
 export function modeConfig(mode: ChatMode): ModeConfig {
@@ -31,7 +31,7 @@ export function modeConfig(mode: ChatMode): ModeConfig {
       models: ok ? judgeModels : [],
       tools: false,
       systemPrompt: env.systemPromptBest,
-      best: { candidates: env.modelsBest, judgeModels, discussionRounds: env.bestDiscussionRounds },
+      best: { candidates: env.modelsBest, judgeModels, heavyJudgeModels: heavyJudges(judgeModels), discussionRounds: env.bestDiscussionRounds },
     };
   }
   if (mode === "best_uncensored") {
@@ -42,13 +42,25 @@ export function modeConfig(mode: ChatMode): ModeConfig {
       models: ok ? judgeModels : [],
       tools: false,
       systemPrompt: env.systemPromptUncensored,
-      best: { candidates: env.modelsBestUncensored, judgeModels, discussionRounds: env.bestUncensoredDiscussionRounds },
+      best: { candidates: env.modelsBestUncensored, judgeModels, heavyJudgeModels: [], discussionRounds: env.bestUncensoredDiscussionRounds },
     };
   }
   if (mode === "uncensored") {
     return { mode, models: env.modelsUncensored, tools: false, systemPrompt: env.systemPromptUncensored };
   }
   return { mode, models: env.models, tools: true, systemPrompt: env.systemPrompt };
+}
+
+/**
+ * Juri untuk pertanyaan berat: LLM_JUDGE_MODELS_HEAVY, atau calon Claude/Grok
+ * dari LLM_MODELS_BEST. Juri biasa ditambahkan di belakang sebagai cadangan.
+ */
+function heavyJudges(judgeModels: string[]): string[] {
+  const set = env.judgeModelsHeavy;
+  if (set.length === 1 && set[0].toLowerCase() === "off") return [];
+  const heavy = set.length > 0 ? set : env.modelsBest.filter((m) => /^(anthropic\/claude-|x-ai\/grok-)/.test(m));
+  if (heavy.length === 0) return [];
+  return [...heavy, ...judgeModels.filter((m) => !heavy.includes(m))];
 }
 
 /** Mode yang bisa dipilih (daftar modelnya tidak kosong), "agent" lebih dulu. */

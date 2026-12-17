@@ -113,6 +113,8 @@ export async function POST(req: Request) {
         timeoutMs: env.bestCandidateTimeoutMs,
         discussionRounds: cfg.best.discussionRounds,
         candidateHistoryMessages: env.bestCandidateHistoryMessages,
+        heavyJudgeModels: cfg.best.heavyJudgeModels,
+        classifierModels: env.classifierModels,
       }
     : undefined;
 

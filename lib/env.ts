@@ -31,6 +31,14 @@ export const env = {
   modelsStory: list("LLM_MODELS_STORY"),
   /** Juri mode "best" (urut fallback). Kosong = LLM_MODELS. */
   judgeModels: list("LLM_JUDGE_MODELS"),
+  /**
+   * Juri mode "best" untuk pertanyaan berat (analisis rumit, hukum, koding).
+   * Kosong = calon Claude/Grok dari LLM_MODELS_BEST. "off" = fitur mati.
+   */
+  judgeModelsHeavy: list("LLM_JUDGE_MODELS_HEAVY"),
+  /** Model kecil untuk menilai berat/ringannya pertanyaan (urut fallback). */
+  classifierModels:
+    list("LLM_MODELS_CLASSIFIER").length > 0 ? list("LLM_MODELS_CLASSIFIER") : ["venice:deepseek-v4-1-flash"],
   /** Model vision untuk mendeskripsikan gambar/video yang diunggah ke proyek (urut fallback). */
   visionModels: list("LLM_MODELS_VISION").length > 0 ? list("LLM_MODELS_VISION") : ["venice:deepseek-v4-1-flash"],
   /** Model transkripsi audio Venice untuk video yang diunggah ke proyek. */

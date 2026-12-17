@@ -10,6 +10,7 @@ import {
   bestCandidatesStep,
   bestDiscussionStep,
   callMcpToolStep,
+  classifyQuestionStep,
   finishTurnStep,
   generateImageStep,
   updateProjectMemoryStep,
@@ -46,6 +47,10 @@ export type ChatTurnInput = {
     discussionRounds?: number;
     /** Jumlah pesan terakhir riwayat untuk calon & diskusi (0 = semua). Juri tetap penuh. */
     candidateHistoryMessages?: number;
+    /** Juri untuk pertanyaan berat (analisis rumit, hukum, koding). Kosong = selalu juri biasa. */
+    heavyJudgeModels?: string[];
+    /** Model penilai berat/ringan. */
+    classifierModels?: string[];
   };
 };
 
@@ -97,19 +102,38 @@ export async function chatTurn(input: ChatTurnInput) {
   let bestUsage = zeroUsage;
   let bestCount = 0;
   let judgeMessages: Array<{ role: "user"; content: string }> | null = null;
+  let heavy = false;
   if (input.best) {
     const candidateSystem = `${input.best.candidateSystemPrompt ?? input.systemPrompt}\n\n${BEST_CANDIDATE_NOTE}`;
     const candidateMessages = await convertToModelMessages(
       recentHistory(plainHistory, input.best.candidateHistoryMessages ?? 0),
       { ignoreIncompleteToolCalls: true },
     );
-    const cand = await bestCandidatesStep({
-      runId,
-      candidates: input.best.candidates,
-      system: candidateSystem,
-      messages: candidateMessages,
-      timeoutMs: input.best.timeoutMs,
-    });
+    // Penilaian berat/ringan berjalan paralel dengan calon (tidak menambah waktu tunggu).
+    const heavyJudges = input.best.heavyJudgeModels ?? [];
+    const classify =
+      heavyJudges.length > 0 && (input.best.classifierModels?.length ?? 0) > 0
+        ? classifyQuestionStep({
+            runId,
+            models: input.best.classifierModels ?? [],
+            question: lastUserText(plainHistory),
+            context: recentHistory(plainHistory, 3)
+              .slice(0, -1)
+              .map((m) => `${m.role}: ${messageText(m).slice(0, 600)}`)
+              .join("\n"),
+          })
+        : Promise.resolve(null);
+    const [cand, verdict] = await Promise.all([
+      bestCandidatesStep({
+        runId,
+        candidates: input.best.candidates,
+        system: candidateSystem,
+        messages: candidateMessages,
+        timeoutMs: input.best.timeoutMs,
+      }),
+      classify,
+    ]);
+    heavy = verdict?.heavy === true;
     bestUsage = cand.usage;
     let results = cand.results;
     // Diskusi: tiap model menanggapi jawaban model lain (butuh minimal 2 peserta).
@@ -136,8 +160,11 @@ export async function chatTurn(input: ChatTurnInput) {
     }
   }
 
+  // Pertanyaan berat: juri diganti model terkuat (Claude/Grok) dengan reasoning minimal.
+  const useHeavyJudge = heavy && judgeMessages !== null && (input.best?.heavyJudgeModels?.length ?? 0) > 0;
   const agent = new WorkflowAgent({
-    model: new OpenRouterWorkflowModel(input.models),
+    model: new OpenRouterWorkflowModel(useHeavyJudge ? (input.best?.heavyJudgeModels ?? input.models) : input.models),
+    ...(useHeavyJudge ? { providerOptions: { openrouter: { reasoning: { effort: "low" } } } } : {}),
     instructions: judgeMessages && input.best ? input.best.judgeSystemPrompt : input.systemPrompt,
     tools,
     stopWhen: isStepCount(input.maxSteps),
@@ -176,7 +203,8 @@ export async function chatTurn(input: ChatTurnInput) {
     totalTokens: (result.totalUsage.totalTokens ?? 0) + bestUsage.totalTokens,
   };
   const discussed = input.best?.discussionRounds && bestCount >= 2 ? `, ${input.best.discussionRounds} putaran diskusi` : "";
-  const shownModel = input.best && modelServed ? `${modelServed} · terbaik dari ${bestCount} model${discussed}` : modelServed;
+  const heavyNote = useHeavyJudge ? " · pertanyaan berat" : "";
+  const shownModel = input.best && modelServed ? `${modelServed} · terbaik dari ${bestCount} model${discussed}${heavyNote}` : modelServed;
   const status = result.error ? "failed" : "done";
 
   await finishTurnStep({
@@ -221,6 +249,18 @@ function withoutToolParts(history: AppUIMessage[]): AppUIMessage[] {
   return history
     .map((m) => ({ ...m, parts: m.parts.filter((p) => !isToolUIPart(p)) }))
     .filter((m) => m.parts.some((p) => p.type === "text"));
+}
+
+function messageText(m: AppUIMessage): string {
+  return m.parts
+    .map((p) => (p.type === "text" ? p.text : ""))
+    .join("\n")
+    .trim();
+}
+
+function lastUserText(history: AppUIMessage[]): string {
+  const m = history.findLast((x) => x.role === "user");
+  return m ? messageText(m) : "";
 }
 
 /** N pesan terakhir riwayat, dimulai dari pesan user agar urutan giliran tetap valid. */
