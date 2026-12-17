@@ -39,6 +39,15 @@ export const env = {
   /** Model kecil untuk menilai berat/ringannya pertanyaan (urut fallback). */
   classifierModels:
     list("LLM_MODELS_CLASSIFIER").length > 0 ? list("LLM_MODELS_CLASSIFIER") : ["venice:deepseek-v4-1-flash"],
+  /**
+   * Pencarian web otomatis di mode jawaban terbaik: "<server MCP>/<tool>" dari
+   * MCP_SERVERS. "off" = mati.
+   */
+  webSearchTool: process.env.WEB_SEARCH_TOOL || "exa/web_search_exa",
+  /** Jumlah hasil per kata kunci pencarian web. */
+  webSearchResults: Math.min(Math.max(int("WEB_SEARCH_RESULTS", 5), 1), 10),
+  /** Total karakter hasil pencarian web yang ikut ke model calon dan juri. */
+  webSearchMaxChars: int("WEB_SEARCH_MAX_CHARS", 12_000),
   /** Model vision untuk mendeskripsikan gambar/video yang diunggah ke proyek (urut fallback). */
   visionModels: list("LLM_MODELS_VISION").length > 0 ? list("LLM_MODELS_VISION") : ["venice:deepseek-v4-1-flash"],
   /** Model transkripsi audio Venice untuk video yang diunggah ke proyek. */

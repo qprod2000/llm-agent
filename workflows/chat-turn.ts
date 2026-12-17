@@ -2,7 +2,7 @@ import { type ModelCallStreamPart, WorkflowAgent } from "@ai-sdk/workflow";
 import { convertToModelMessages, isStepCount, isToolUIPart, jsonSchema, type ToolSet } from "ai";
 import { getWritable } from "workflow";
 import { buildAssistantMessage } from "@/lib/assistant-message";
-import { BEST_CANDIDATE_NOTE, buildJudgeInput } from "@/lib/best";
+import { BEST_CANDIDATE_NOTE, buildJudgeInput, type WebContext, webContextBlock } from "@/lib/best";
 import type { AppUIMessage } from "@/lib/chats";
 import { IMAGE_TOOL } from "@/lib/tools/image-def";
 import { OpenRouterWorkflowModel } from "@/lib/workflow-model";
@@ -14,6 +14,7 @@ import {
   finishTurnStep,
   generateImageStep,
   updateProjectMemoryStep,
+  webSearchStep,
   listMcpToolsStep,
   recordStepStep,
 } from "./steps";
@@ -51,6 +52,10 @@ export type ChatTurnInput = {
     heavyJudgeModels?: string[];
     /** Model penilai berat/ringan. */
     classifierModels?: string[];
+    /** Calon tambahan khusus pertanyaan berat (Claude/Grok). */
+    heavyCandidates?: string[];
+    /** Pencarian web otomatis ("<server>/<tool>"); kosong = mati. */
+    webSearch?: { tool: string; perQuery: number; maxChars: number };
   };
 };
 
@@ -103,17 +108,20 @@ export async function chatTurn(input: ChatTurnInput) {
   let bestCount = 0;
   let judgeMessages: Array<{ role: "user"; content: string }> | null = null;
   let heavy = false;
+  let web: WebContext | null = null;
   if (input.best) {
-    const candidateSystem = `${input.best.candidateSystemPrompt ?? input.systemPrompt}\n\n${BEST_CANDIDATE_NOTE}`;
     const candidateMessages = await convertToModelMessages(
       recentHistory(plainHistory, input.best.candidateHistoryMessages ?? 0),
       { ignoreIncompleteToolCalls: true },
     );
-    // Penilaian berat/ringan berjalan paralel dengan calon (tidak menambah waktu tunggu).
+    // Penilai (~1 detik) jalan dulu: menentukan apakah Claude/Grok ikut menjawab
+    // dan apakah perlu mencari di web sebelum calon menjawab.
     const heavyJudges = input.best.heavyJudgeModels ?? [];
-    const classify =
-      heavyJudges.length > 0 && (input.best.classifierModels?.length ?? 0) > 0
-        ? classifyQuestionStep({
+    const heavyCandidates = input.best.heavyCandidates ?? [];
+    const needVerdict = heavyJudges.length > 0 || heavyCandidates.length > 0 || Boolean(input.best.webSearch);
+    const verdict =
+      needVerdict && (input.best.classifierModels?.length ?? 0) > 0
+        ? await classifyQuestionStep({
             runId,
             models: input.best.classifierModels ?? [],
             question: lastUserText(plainHistory),
@@ -122,18 +130,26 @@ export async function chatTurn(input: ChatTurnInput) {
               .map((m) => `${m.role}: ${messageText(m).slice(0, 600)}`)
               .join("\n"),
           })
-        : Promise.resolve(null);
-    const [cand, verdict] = await Promise.all([
-      bestCandidatesStep({
-        runId,
-        candidates: input.best.candidates,
-        system: candidateSystem,
-        messages: candidateMessages,
-        timeoutMs: input.best.timeoutMs,
-      }),
-      classify,
-    ]);
+        : null;
     heavy = verdict?.heavy === true;
+    if (verdict?.web && verdict.queries.length > 0 && input.best.webSearch) {
+      const found = await webSearchStep({ runId, queries: verdict.queries, ...input.best.webSearch });
+      if (found.text) web = { today: verdict.today, text: found.text, sources: found.sources };
+    }
+    const candidateSystem = [
+      input.best.candidateSystemPrompt ?? input.systemPrompt,
+      verdict ? webContextBlock(web, verdict.today) : "",
+      BEST_CANDIDATE_NOTE,
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+    const cand = await bestCandidatesStep({
+      runId,
+      candidates: heavy ? [...input.best.candidates, ...heavyCandidates] : input.best.candidates,
+      system: candidateSystem,
+      messages: candidateMessages,
+      timeoutMs: input.best.timeoutMs,
+    });
     bestUsage = cand.usage;
     let results = cand.results;
     // Diskusi: tiap model menanggapi jawaban model lain (butuh minimal 2 peserta).
@@ -156,7 +172,7 @@ export async function chatTurn(input: ChatTurnInput) {
     }
     bestCount = results.length;
     if (bestCount > 0) {
-      judgeMessages = [{ role: "user", content: buildJudgeInput(plainHistory, results, rounds) }];
+      judgeMessages = [{ role: "user", content: buildJudgeInput(plainHistory, results, rounds, web) }];
     }
   }
 
@@ -203,7 +219,7 @@ export async function chatTurn(input: ChatTurnInput) {
     totalTokens: (result.totalUsage.totalTokens ?? 0) + bestUsage.totalTokens,
   };
   const discussed = input.best?.discussionRounds && bestCount >= 2 ? `, ${input.best.discussionRounds} putaran diskusi` : "";
-  const heavyNote = useHeavyJudge ? " · pertanyaan berat" : "";
+  const heavyNote = (useHeavyJudge ? " · pertanyaan berat" : "") + (web ? ` · web ${web.sources.length} sumber` : "");
   const shownModel = input.best && modelServed ? `${modelServed} · terbaik dari ${bestCount} model${discussed}${heavyNote}` : modelServed;
   const status = result.error ? "failed" : "done";
 

@@ -115,6 +115,10 @@ export async function POST(req: Request) {
         candidateHistoryMessages: env.bestCandidateHistoryMessages,
         heavyJudgeModels: cfg.best.heavyJudgeModels,
         classifierModels: env.classifierModels,
+        heavyCandidates: cfg.best.heavyCandidates,
+        webSearch: cfg.best.webSearch
+          ? { tool: env.webSearchTool, perQuery: env.webSearchResults, maxChars: env.webSearchMaxChars }
+          : undefined,
       }
     : undefined;
 
