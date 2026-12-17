@@ -207,8 +207,10 @@ async function runCandidate(
   messages: ModelMessage[],
   timeoutMs: number,
   usage: Usage,
+  reasoningOff = true,
 ): Promise<BestCandidate | null> {
   const abort = new AbortController();
+  let streamError: unknown;
   const timer = setTimeout(() => abort.abort(), timeoutMs);
   let text = "";
   try {
@@ -221,9 +223,13 @@ async function runCandidate(
       abortSignal: abort.signal,
       providerOptions: {
         venice: { venice_parameters: { disable_thinking: true } },
-        openrouter: { reasoning: { enabled: false } },
+        // Sebagian model (mis. Grok 4.x, Claude Opus 5.x) menolak reasoning dimatikan;
+        // percobaan kedua memakai reasoning minimal.
+        openrouter: { reasoning: reasoningOff ? { enabled: false } : { effort: "low" } },
       },
-      onError: () => {},
+      onError: ({ error }) => {
+        streamError = error;
+      },
     });
     for await (const delta of res.textStream) text += delta;
     if (abort.signal.aborted) throw new Error("timeout");
@@ -232,7 +238,9 @@ async function runCandidate(
     usage.outputTokens += u.outputTokens ?? 0;
     usage.totalTokens += u.totalTokens ?? (u.inputTokens ?? 0) + (u.outputTokens ?? 0);
     text = text.trim();
-    return text ? { model, text, truncated: false } : null;
+    if (text) return { model, text, truncated: false };
+    if (streamError) throw streamError;
+    return null;
   } catch (e) {
     text = text.trim();
     if (abort.signal.aborted && text.length >= BEST_MIN_PARTIAL_CHARS) {
@@ -242,7 +250,14 @@ async function runCandidate(
       usage.totalTokens += est;
       return { model, text, truncated: true };
     }
-    console.warn(`[best_candidate] ${model} gagal: ${(e instanceof Error ? e.message : String(e)).slice(0, 200)}`);
+    const err = streamError ?? e;
+    const msg = (err instanceof Error ? err.message : String(err)).slice(0, 300);
+    if (reasoningOff && !abort.signal.aborted && !text && !model.startsWith("venice:")) {
+      console.warn(`[best_candidate] ${model} gagal tanpa reasoning (${msg}); coba lagi dengan reasoning minimal`);
+      clearTimeout(timer);
+      return runCandidate(model, system, messages, timeoutMs, usage, false);
+    }
+    console.warn(`[best_candidate] ${model} gagal: ${msg}`);
     return null;
   } finally {
     clearTimeout(timer);
