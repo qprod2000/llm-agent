@@ -5,7 +5,7 @@
 // versi rel ikon saat sidebar dilipat. Gaya di hubkit.css (awalan hk-).
 
 import React, { useState } from 'react';
-import { ChevronRight, FolderOpen, HardDrive, Loader2, LogOut, MessageSquare, Music, RefreshCw, TrendingUp } from 'lucide-react';
+import { CandlestickChart, ChevronRight, FolderOpen, HardDrive, Loader2, LogOut, MessageSquare, Music, RefreshCw, TrendingUp } from 'lucide-react';
 import {
   EXPLORER_URL,
   formatBytes,
@@ -21,8 +21,9 @@ import {
 export const SERVICES = [
   { id: 'ai-chat', name: 'AI Chat', url: 'https://aichat.adua.my.id', icon: MessageSquare, color: '#818cf8' },
   { id: 'nas-player', name: 'NAS Player', url: 'https://play.adua.my.id', icon: Music, color: '#22d3ee' },
-  { id: 'emas-tracker', name: 'Emas Tracker', url: 'https://emas-tracker-app.vercel.app', icon: TrendingUp, color: '#fbbf24' },
+  { id: 'emas-tracker', name: 'Emas Tracker', url: 'https://emas.adua.my.id', icon: TrendingUp, color: '#fbbf24' },
   { id: 'explorer', name: 'Explorer', url: EXPLORER_URL, icon: FolderOpen, color: '#38bdf8' },
+  { id: 'quant-lab', name: 'Quant Lab', url: 'https://quant.adua.my.id', icon: CandlestickChart, color: '#34d399' },
 ] as const;
 export type ServiceId = (typeof SERVICES)[number]['id'];
 
