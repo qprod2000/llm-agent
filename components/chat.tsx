@@ -207,6 +207,7 @@ export function Chat({
           if (chatId === id) setProjectId(next);
           void refreshChats();
         }}
+        onDeleted={() => void refreshChats()}
       />
       <main className="main">
         <div className="chat-head">

@@ -1099,6 +1099,7 @@ export function StoryApp({ modes }: { modes: ChatMode[] }) {
         activeStory
         activeStoryId={storyMode === STORY_PRESET_ID ? activeStoryId : undefined}
         onMoved={() => void side.refresh()}
+        onDeleted={() => void side.refresh()}
       />
       <main className="main project">
         <div className="project-body story">

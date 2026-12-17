@@ -282,6 +282,10 @@ export function ProjectView({
           }
           void side.refresh();
         }}
+        onDeleted={(chatId) => {
+          setChats((prev) => prev.filter((x) => x.id !== chatId));
+          void side.refresh();
+        }}
       />
       <main className="main project">
         <div className="project-body">

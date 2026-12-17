@@ -153,6 +153,8 @@ body { overflow: hidden; }
   border-radius: 8px; padding: 6px; min-width: 200px; display: flex; flex-direction: column; gap: 2px; box-shadow: 0 6px 20px #0008; }
 .chat-item .menu button { text-align: left; border: none; background: none; padding: 6px 8px; border-radius: 6px; font-size: 14px; }
 .chat-item .menu button:hover:not(:disabled) { background: var(--bg); }
+.chat-item .menu button.danger { color: #dc2626; }
+.menu-sep { border-top: 1px solid var(--border); margin: 4px 0; }
 .menu-title { color: var(--muted); font-size: 12px; padding: 2px 8px 4px; }
 .menu-empty { color: var(--muted); font-size: 13px; padding: 4px 8px; }
 .move-label { margin-left: auto; color: var(--muted); }

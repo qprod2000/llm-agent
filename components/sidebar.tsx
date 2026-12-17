@@ -24,6 +24,13 @@ export function useSidebarData() {
   return { chats, projects, refresh };
 }
 
+/** Hapus chat beserta pesannya. Mengembalikan pesan error atau null. */
+export async function removeChat(chatId: string): Promise<string | null> {
+  const res = await fetch(`/api/chats/${encodeURIComponent(chatId)}`, { method: "DELETE" });
+  if (res.ok) return null;
+  return ((await res.json().catch(() => ({}))) as { error?: string }).error ?? "Gagal menghapus chat";
+}
+
 /** Pindahkan chat ke proyek (null = keluarkan). Mengembalikan pesan error atau null. */
 export async function moveChat(chatId: string, projectId: string | null): Promise<string | null> {
   const res = await fetch(`/api/chats/${encodeURIComponent(chatId)}`, {
@@ -120,6 +127,7 @@ export function Sidebar({
   activeStory,
   activeStoryId,
   onMoved,
+  onDeleted,
 }: {
   chats: ChatListItem[];
   projects: ProjectListItem[];
@@ -131,6 +139,8 @@ export function Sidebar({
   activeStoryId?: string;
   /** Dipanggil setelah chat dipindahkan lewat menu ⋯ (untuk refresh data). */
   onMoved?: (chatId: string, projectId: string | null) => void;
+  /** Dipanggil setelah chat dihapus lewat menu ⋯. */
+  onDeleted?: (chatId: string) => void;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -162,6 +172,15 @@ export function Sidebar({
     onMoved?.(chatId, projectId);
   }
 
+  async function remove(c: ChatListItem) {
+    setMenuFor(null);
+    if (!window.confirm(`Hapus chat "${c.title || "Tanpa judul"}"? Semua pesannya ikut terhapus dan tidak bisa dikembalikan.`)) return;
+    const err = await removeChat(c.id);
+    if (err) return window.alert(err);
+    onDeleted?.(c.id);
+    if (c.id === activeChatId) router.push(c.projectId ? `/project/${c.projectId}` : "/");
+  }
+
   async function newProject() {
     const name = window.prompt("Nama proyek baru:")?.trim();
     if (!name) return;
@@ -189,8 +208,8 @@ export function Sidebar({
         <button
           type="button"
           className="more"
-          aria-label="Pindahkan ke proyek"
-          title="Pindahkan ke proyek"
+          aria-label="Opsi chat"
+          title="Pindahkan atau hapus chat"
           onClick={() => setMenuFor(menuFor === c.id ? null : c.id)}
         >
           ⋯
@@ -210,6 +229,10 @@ export function Sidebar({
                 Keluarkan dari proyek
               </button>
             )}
+            <div className="menu-sep" />
+            <button type="button" className="danger" onClick={() => void remove(c)}>
+              🗑 Hapus chat
+            </button>
           </div>
         )}
       </div>
