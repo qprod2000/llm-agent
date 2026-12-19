@@ -48,6 +48,7 @@ export const config = {
   // .well-known/workflow/ WAJIB dikecualikan: itu endpoint internal Workflow
   // SDK (queue). Jika ikut diproses proxy, eksekusi workflow bisa rusak.
   // api/mcp punya auth sendiri (token bearer MCP_AUTH_TOKEN), untuk klien MCP
-  // yang tidak membawa JWT Access.
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|.well-known/workflow/|api/mcp$).*)"],
+  // yang tidak membawa JWT Access. share/ = chat yang dibagikan (dibuka lewat
+  // token acak, tanpa login).
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|.well-known/workflow/|api/mcp$|share/).*)"],
 };

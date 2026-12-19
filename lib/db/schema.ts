@@ -167,3 +167,22 @@ export const userSettings = pgTable("user_settings", {
   style: text("style").notNull().default("balanced"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+// Chat yang dibagikan lewat tautan /share/<token>. Isinya salinan (snapshot)
+// pesan saat dibagikan; pesan baru tidak ikut sampai dibagikan ulang.
+// Satu tautan per chat; menghapus chat ikut menghapus tautannya.
+export const sharedChats = pgTable(
+  "shared_chats",
+  {
+    token: text("token").primaryKey(),
+    chatId: text("chat_id")
+      .notNull()
+      .references(() => chats.id, { onDelete: "cascade" }),
+    userId: text("user_id").notNull(),
+    title: text("title").notNull().default(""),
+    messages: jsonb("messages").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("shared_chats_chat_idx").on(t.chatId)],
+);
