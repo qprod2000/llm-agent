@@ -43,6 +43,13 @@
       "when": 1797651422616,
       "tag": "0005_user_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797665583964,
+      "tag": "0006_shared_chats",
+      "breakpoints": true
     }
   ]
 }

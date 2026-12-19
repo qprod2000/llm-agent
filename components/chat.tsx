@@ -2,14 +2,14 @@
 
 import { useChat } from "@ai-sdk/react";
 import { WorkflowChatTransport } from "@ai-sdk/workflow/client";
-import { getToolOrDynamicToolName, isToolUIPart } from "ai";
 import Link from "next/link";
 import { moveChat, Sidebar, useSidebarData } from "@/components/sidebar";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import type { AppUIMessage } from "@/lib/chats";
-import { attachmentText, isAttachment, MAX_ATTACH_CHARS, parseAttachment } from "@/lib/attachments";
+import { attachmentText, MAX_ATTACH_CHARS } from "@/lib/attachments";
+import { DisplayControls } from "@/components/display-controls";
+import { chatToMarkdown, MessageView } from "@/components/message-view";
+import { pickSuggestions, SUGGESTIONS, type Suggestion } from "@/lib/suggestions";
 import { fileToText, transcribeRecording } from "@/lib/attach-client";
 import { ACCEPT } from "@/lib/file-extract";
 import { MAX_INSTRUCTIONS_CHARS, STYLE_HINT, STYLE_LABEL, STYLES, type Style } from "@/lib/styles";
@@ -35,46 +35,6 @@ function errorFromResponse(message: string): string {
     } catch {}
   }
   return message || "Terjadi kesalahan.";
-}
-
-function imageUrl(output: unknown): string | null {
-  if (output && typeof output === "object" && "url" in output) {
-    const url = (output as { url: unknown }).url;
-    if (typeof url === "string" && url.startsWith("/api/files/")) return url;
-  }
-  return null;
-}
-
-function messageText(message: AppUIMessage): string {
-  return message.parts
-    .map((p) => (p.type === "text" ? p.text : ""))
-    .filter(Boolean)
-    .join("\n\n")
-    .trim();
-}
-
-function CopyButton({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      // Cadangan untuk browser yang menolak Clipboard API.
-      const ta = document.createElement("textarea");
-      ta.value = text;
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand("copy");
-      ta.remove();
-    }
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
-  }
-  return (
-    <button type="button" className="copy-btn" onClick={() => void copy()} title="Salin jawaban (Markdown)">
-      {copied ? "✓ Tersalin" : "⧉ Salin"}
-    </button>
-  );
 }
 
 type Step = { id: string; text: string; status: "run" | "ok" | "fail" };
@@ -195,69 +155,6 @@ function ProgressPanel({ steps, busy }: { steps: Step[]; busy: boolean }) {
   );
 }
 
-function MessageView({ message, metaOverride }: { message: AppUIMessage; metaOverride?: string | null }) {
-  if (message.role === "user") {
-    const texts = message.parts.flatMap((p) => (p.type === "text" ? [p.text] : []));
-    const own = texts.filter((t) => !isAttachment(t)).join("");
-    const files = texts.filter(isAttachment).map(parseAttachment);
-    return (
-      <div className="msg user">
-        {files.length > 0 && (
-          <div className="att-list sent">
-            {files.map((f, i) => (
-              <details key={i} className="att-chip">
-                <summary title="Lihat isi yang dikirim ke AI">📎 {f.name}</summary>
-                <pre>{f.content.slice(0, 6000)}{f.content.length > 6000 ? "\n…" : ""}</pre>
-              </details>
-            ))}
-          </div>
-        )}
-        {own && <div className="bubble">{own}</div>}
-      </div>
-    );
-  }
-
-  const tools = message.parts.filter(isToolUIPart).map((p) => getToolOrDynamicToolName(p));
-  const meta = [metaOverride ?? message.metadata?.model, tools.length > 0 ? `tool: ${[...new Set(tools)].join(", ")}` : null]
-    .filter(Boolean)
-    .join(" · ");
-
-  return (
-    <div className="msg assistant">
-      {message.parts.map((part, i) => {
-        if (part.type === "text") {
-          return (
-            <div className="md" key={i}>
-              {/* react-markdown tidak merender HTML mentah secara default. */}
-              <ReactMarkdown remarkPlugins={[remarkGfm]}>{part.text}</ReactMarkdown>
-            </div>
-          );
-        }
-        if (isToolUIPart(part)) {
-          const name = getToolOrDynamicToolName(part);
-          const img = part.state === "output-available" ? imageUrl(part.output) : null;
-          return (
-            <details className="tool" key={i}>
-              <summary>
-                {name} · {part.state === "output-available" ? "selesai" : part.state === "output-error" ? "gagal" : "berjalan…"}
-              </summary>
-              {"input" in part && part.input !== undefined && <pre>{JSON.stringify(part.input, null, 2)}</pre>}
-              {part.state === "output-error" && <pre>{part.errorText}</pre>}
-              {part.state === "output-available" && !img && <pre>{JSON.stringify(part.output, null, 2).slice(0, 4000)}</pre>}
-              {img && <img src={img} alt="Gambar hasil tool" />}
-            </details>
-          );
-        }
-        return null;
-      })}
-      <div className="meta">
-        {meta && <span>{meta}</span>}
-        {messageText(message) && <CopyButton text={messageText(message)} />}
-      </div>
-    </div>
-  );
-}
-
 type Attachment = { id: string; name: string; status: "busy" | "ok" | "error"; note: string; content?: string };
 
 function InstructionsDialog({
@@ -321,6 +218,157 @@ function InstructionsDialog({
   );
 }
 
+function ShareDialog({ chatId, title, messages, onClose }: { chatId: string; title: string; messages: AppUIMessage[]; onClose: () => void }) {
+  const [token, setToken] = useState<string | null>(null);
+  const [updatedAt, setUpdatedAt] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [working, setWorking] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
+  const url = token ? `${location.origin}/share/${token}` : "";
+  const canNativeShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
+
+  useEffect(() => {
+    fetch(`/api/chats/${encodeURIComponent(chatId)}/share`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: { token: string | null; updatedAt?: string } | null) => {
+        setToken(j?.token ?? null);
+        setUpdatedAt(j?.updatedAt ?? null);
+      })
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, [chatId]);
+
+  async function call(method: "POST" | "DELETE") {
+    setWorking(true);
+    setErr(null);
+    const res = await fetch(`/api/chats/${encodeURIComponent(chatId)}/share`, { method }).catch(() => null);
+    setWorking(false);
+    if (!res?.ok) {
+      const j = (await res?.json().catch(() => null)) as { error?: string } | null;
+      setErr(j?.error ?? "Gagal, coba lagi.");
+      return;
+    }
+    if (method === "DELETE") {
+      setToken(null);
+      setUpdatedAt(null);
+      return;
+    }
+    const j = (await res.json()) as { token: string; updatedAt: string };
+    setToken(j.token);
+    setUpdatedAt(j.updatedAt);
+  }
+
+  async function copy(text: string, what: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+    }
+    setCopied(what);
+    setTimeout(() => setCopied(null), 1500);
+  }
+
+  function download() {
+    const blob = new Blob([chatToMarkdown(title, messages)], { type: "text/markdown;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `${(title || "chat").replace(/[\\/:*?"<>|]+/g, " ").trim().slice(0, 60) || "chat"}.md`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
+  return (
+    <div className="modal-back" onClick={onClose}>
+      <div className="modal" role="dialog" aria-label="Bagikan chat" onClick={(e) => e.stopPropagation()}>
+        <h3>Bagikan chat</h3>
+        {loading ? (
+          <p className="muted">Memuat…</p>
+        ) : token ? (
+          <>
+            <p className="muted">
+              Siapa pun yang punya tautan ini bisa membaca salinan chat (baca-saja). Pesan setelah{" "}
+              {updatedAt ? new Date(updatedAt).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" }) : "dibagikan"} tidak ikut
+              sampai Anda menekan Perbarui.
+            </p>
+            <div className="share-link">
+              <input readOnly value={url} onFocus={(e) => e.target.select()} aria-label="Tautan berbagi" />
+              <button type="button" className="primary" onClick={() => void copy(url, "link")}>
+                {copied === "link" ? "✓ Tersalin" : "Salin tautan"}
+              </button>
+            </div>
+          </>
+        ) : (
+          <p className="muted">
+            Buat tautan baca-saja untuk chat ini. Yang dibagikan adalah salinan pesan saat ini; instruksi pribadi dan file proyek tidak
+            ikut.
+          </p>
+        )}
+        {err && <p className="error-inline">{err}</p>}
+        <div className="modal-foot">
+          <span className="share-extra">
+            <button type="button" onClick={() => void copy(chatToMarkdown(title, messages), "md")} title="Salin seluruh chat sebagai Markdown">
+              {copied === "md" ? "✓ Tersalin" : "Salin teks"}
+            </button>
+            <button type="button" onClick={download} title="Unduh seluruh chat sebagai file Markdown (.md)">
+              Unduh .md
+            </button>
+          </span>
+          {token && (
+            <button type="button" className="danger" onClick={() => void call("DELETE")} disabled={working}>
+              Hentikan berbagi
+            </button>
+          )}
+          {token && canNativeShare && (
+            <button type="button" onClick={() => void navigator.share({ title: title || "Chat", url }).catch(() => {})}>
+              Bagikan…
+            </button>
+          )}
+          {!loading && (
+            <button type="button" className={token ? undefined : "primary"} onClick={() => void call("POST")} disabled={working}>
+              {working ? "Memproses…" : token ? "Perbarui" : "Buat tautan"}
+            </button>
+          )}
+          <button type="button" onClick={onClose}>
+            Tutup
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Welcome({ onPick }: { onPick: (s: Suggestion) => void }) {
+  // Render awal tetap (sama di server dan client), lalu diacak setelah mount.
+  const [cards, setCards] = useState<Suggestion[]>(() => SUGGESTIONS.slice(0, 4));
+  useEffect(() => setCards(pickSuggestions(4)), []);
+  return (
+    <div className="welcome">
+      <h2>Ada yang bisa dibantu?</h2>
+      <p className="muted">Pilih contoh pertanyaan di bawah, atau tulis pesan sendiri.</p>
+      <div className="suggest-grid">
+        {cards.map((s) => (
+          <button key={s.title} type="button" className="suggest-card" onClick={() => onPick(s)} title={s.prompt}>
+            <span className="suggest-icon" aria-hidden>
+              {s.icon}
+            </span>
+            <span className="suggest-title">{s.title}</span>
+            <span className="suggest-prompt">{s.prompt}</span>
+          </button>
+        ))}
+      </div>
+      <button type="button" className="tool-btn shuffle-btn" onClick={() => setCards((cur) => pickSuggestions(4, cur))}>
+        🔀 Acak
+      </button>
+    </div>
+  );
+}
+
 export function Chat({
   id,
   initialMessages,
@@ -356,6 +404,8 @@ export function Chat({
   styleRef.current = style;
   const [instructions, setInstructions] = useState("");
   const [showInstructions, setShowInstructions] = useState(false);
+  const [showShare, setShowShare] = useState(false);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
   const [recording, setRecording] = useState(false);
@@ -578,9 +628,33 @@ export function Chat({
             </select>
           )}
           {moveError && <span className="error-inline">{moveError}</span>}
+          <div className="head-actions">
+            <button
+              type="button"
+              className="tool-btn"
+              onClick={() => setShowShare(true)}
+              disabled={!saved || messages.length === 0}
+              title={messages.length === 0 ? "Kirim pesan dulu untuk membagikan chat" : "Bagikan chat lewat tautan, salin, atau unduh"}
+            >
+              ↗ Bagikan
+            </button>
+            <DisplayControls />
+          </div>
         </div>
         <div className="messages">
-          {messages.length === 0 && <div className="empty">Mulai percakapan.</div>}
+          {messages.length === 0 && (
+            <Welcome
+              onPick={(s) => {
+                setInput(s.prompt);
+                requestAnimationFrame(() => {
+                  const el = inputRef.current;
+                  if (!el) return;
+                  el.focus();
+                  el.setSelectionRange(el.value.length, el.value.length);
+                });
+              }}
+            />
+          )}
           {messages.map((m, i) => (
             <Fragment key={m.id}>
               <MessageView message={m} metaOverride={i === answerIdx && !busy ? progress.label : null} />
@@ -648,6 +722,7 @@ export function Chat({
               📎
             </button>
             <textarea
+              ref={inputRef}
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {
@@ -715,6 +790,9 @@ export function Chat({
             </button>
           </div>
         </form>
+        {showShare && (
+          <ShareDialog chatId={id} title={chats.find((c) => c.id === id)?.title ?? ""} messages={messages} onClose={() => setShowShare(false)} />
+        )}
         {showInstructions && (
           <InstructionsDialog
             initial={instructions}
