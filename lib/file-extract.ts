@@ -248,7 +248,7 @@ async function videoParts(file: File): Promise<Extracted> {
 }
 
 /** Audio video sebagai WAV 16 kHz mono, dipotong per 60 detik. Kosong bila tidak ada audio. */
-async function audioChunks(file: File, duration: number): Promise<Blob[]> {
+export async function audioChunks(file: Blob, duration: number): Promise<Blob[]> {
   const ctx = new AudioContext();
   let decoded: AudioBuffer;
   try {

@@ -158,3 +158,12 @@ export const stories = pgTable(
   },
   (t) => [primaryKey({ columns: [t.userId, t.id] }), index("stories_user_updated_idx").on(t.userId, t.updatedAt)],
 );
+
+// Pengaturan pribadi per user (cookie uid): instruksi yang ikut di semua chat
+// dan gaya jawaban bawaan.
+export const userSettings = pgTable("user_settings", {
+  userId: text("user_id").primaryKey(),
+  instructions: text("instructions").notNull().default(""),
+  style: text("style").notNull().default("balanced"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});

@@ -1,3 +1,4 @@
+import { isAttachment, parseAttachment } from "@/lib/attachments";
 import type { UIMessage } from "ai";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { db, schema } from "@/lib/db";
@@ -78,8 +79,9 @@ export async function deleteChat(chatId: string, userId: string) {
 }
 
 export function titleFrom(msg: AppUIMessage): string {
-  const text = msg.parts
-    .map((p) => (p.type === "text" ? p.text : ""))
+  const texts = msg.parts.map((p) => (p.type === "text" ? p.text : "")).filter(Boolean);
+  const own = texts.filter((t) => !isAttachment(t));
+  const text = (own.length ? own : texts.map((t) => `📎 ${parseAttachment(t).name}`))
     .join(" ")
     .trim()
     .replace(/\s+/g, " ");

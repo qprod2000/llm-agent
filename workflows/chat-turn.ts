@@ -1,3 +1,4 @@
+import { isAttachment, parseAttachment } from "@/lib/attachments";
 import { type ModelCallStreamPart, WorkflowAgent } from "@ai-sdk/workflow";
 import { convertToModelMessages, isStepCount, isToolUIPart, jsonSchema, type ToolSet } from "ai";
 import { getWritable } from "workflow";
@@ -251,7 +252,7 @@ export async function chatTurn(input: ChatTurnInput) {
 
   if (status === "done" && input.projectId) {
     const lastUser = input.history.findLast((m) => m.role === "user");
-    const userText = lastUser ? lastUser.parts.map((p) => (p.type === "text" ? p.text : "")).join("\n") : "";
+    const userText = lastUser ? lastUser.parts.map((p) => (p.type === "text" ? p.text : "")).join("\n").slice(0, 8000) : "";
     const assistantText = result.steps.map((s) => s.text).join("\n").trim();
     if (assistantText) {
       await updateProjectMemoryStep({
@@ -286,9 +287,14 @@ function messageText(m: AppUIMessage): string {
     .trim();
 }
 
+/** Pertanyaan terakhir user; isi lampiran diganti namanya saja (untuk penilai pertanyaan). */
 function lastUserText(history: AppUIMessage[]): string {
   const m = history.findLast((x) => x.role === "user");
-  return m ? messageText(m) : "";
+  if (!m) return "";
+  return m.parts
+    .map((p) => (p.type !== "text" ? "" : isAttachment(p.text) ? `[lampiran: ${parseAttachment(p.text).name}]` : p.text))
+    .join("\n")
+    .trim();
 }
 
 /** N pesan terakhir riwayat, dimulai dari pesan user agar urutan giliran tetap valid. */

@@ -13,6 +13,9 @@ import {
 import { db, schema } from "@/lib/db";
 import { env } from "@/lib/env";
 import { BEST_JUDGE_PROMPT } from "@/lib/best";
+import { isAttachment, MAX_USER_MESSAGE_CHARS } from "@/lib/attachments";
+import { getSettings } from "@/lib/settings";
+import { personalPrompt, STYLES } from "@/lib/styles";
 import { checkLimits, expireStaleRuns } from "@/lib/limits";
 import { getProject, projectContext } from "@/lib/projects";
 import { availableModes, CHAT_MODES, type ChatMode, isChatMode, modeConfig } from "@/lib/modes";
@@ -38,6 +41,8 @@ const bodySchema = z.object({
   mode: z.enum(CHAT_MODES).optional(),
   // Hanya dipakai jika chat belum masuk proyek (chat baru dari halaman proyek).
   projectId: z.string().uuid().optional(),
+  // Gaya jawaban; tanpa nilai = gaya bawaan di pengaturan user.
+  style: z.enum(STYLES).optional(),
 });
 
 class Conflict extends Error {}
@@ -78,6 +83,8 @@ export async function POST(req: Request) {
     if (!v.success || v.data[0].role !== "user") return json(400, "Pesan tidak valid");
     userMessage = v.data[0];
     if (!userMessage.parts.some((p) => p.type === "text" && p.text.trim())) return json(400, "Pesan kosong");
+    const chars = userMessage.parts.reduce((n, p) => n + (p.type === "text" ? p.text.length : 0), 0);
+    if (chars > MAX_USER_MESSAGE_CHARS) return json(413, "Pesan dan lampiran terlalu panjang. Kurangi atau pecah lampirannya.");
   }
 
   const chat = await getOrCreateChat(chatId, userId, userMessage ? titleFrom(userMessage) : "Chat baru");
@@ -97,10 +104,14 @@ export async function POST(req: Request) {
   }
   // Pesan terakhir user dipakai untuk memilih kutipan pengetahuan proyek yang relevan.
   const query = userMessage
-    ? userMessage.parts.map((p) => (p.type === "text" ? p.text : "")).join(" ")
+    ? userMessage.parts.map((p) => (p.type === "text" && !isAttachment(p.text) ? p.text : "")).join(" ").slice(0, 4000)
     : (chat.title ?? "");
   const context = projectId ? await projectContext(projectId, query) : "";
-  const systemPrompt = context ? `${cfg.systemPrompt}\n\n${context}` : cfg.systemPrompt;
+  // Instruksi pribadi + gaya jawaban berlaku di semua chat user ini.
+  const settings = await getSettings(userId);
+  const personal = personalPrompt(settings.instructions, parsed.data.style ?? settings.style);
+  const base = personal ? `${cfg.systemPrompt}\n\n${personal}` : cfg.systemPrompt;
+  const systemPrompt = context ? `${base}\n\n${context}` : base;
   // Mode jawaban terbaik: model calon (dipanggil berkali-kali) mendapat kutipan
   // proyek yang lebih ringkas; juri tetap mendapat kutipan penuh.
   const candidateContext =
@@ -108,8 +119,8 @@ export async function POST(req: Request) {
   const best = cfg.best
     ? {
         candidates: cfg.best.candidates,
-        candidateSystemPrompt: candidateContext ? `${cfg.systemPrompt}\n\n${candidateContext}` : cfg.systemPrompt,
-        judgeSystemPrompt: context ? `${BEST_JUDGE_PROMPT}\n\n${context}` : BEST_JUDGE_PROMPT,
+        candidateSystemPrompt: candidateContext ? `${base}\n\n${candidateContext}` : base,
+        judgeSystemPrompt: [BEST_JUDGE_PROMPT, personal, context].filter(Boolean).join("\n\n"),
         timeoutMs: env.bestCandidateTimeoutMs,
         discussionRounds: cfg.best.discussionRounds,
         candidateHistoryMessages: env.bestCandidateHistoryMessages,

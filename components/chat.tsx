@@ -9,6 +9,10 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { AppUIMessage } from "@/lib/chats";
+import { attachmentText, isAttachment, MAX_ATTACH_CHARS, parseAttachment } from "@/lib/attachments";
+import { fileToText, transcribeRecording } from "@/lib/attach-client";
+import { ACCEPT } from "@/lib/file-extract";
+import { MAX_INSTRUCTIONS_CHARS, STYLE_HINT, STYLE_LABEL, STYLES, type Style } from "@/lib/styles";
 import type { ProgressEvent } from "@/lib/progress";
 
 // Sama dengan CHAT_MODES di lib/modes.ts (modul itu server-only).
@@ -193,10 +197,22 @@ function ProgressPanel({ steps, busy }: { steps: Step[]; busy: boolean }) {
 
 function MessageView({ message, metaOverride }: { message: AppUIMessage; metaOverride?: string | null }) {
   if (message.role === "user") {
-    const text = message.parts.map((p) => (p.type === "text" ? p.text : "")).join("");
+    const texts = message.parts.flatMap((p) => (p.type === "text" ? [p.text] : []));
+    const own = texts.filter((t) => !isAttachment(t)).join("");
+    const files = texts.filter(isAttachment).map(parseAttachment);
     return (
       <div className="msg user">
-        <div className="bubble">{text}</div>
+        {files.length > 0 && (
+          <div className="att-list sent">
+            {files.map((f, i) => (
+              <details key={i} className="att-chip">
+                <summary title="Lihat isi yang dikirim ke AI">📎 {f.name}</summary>
+                <pre>{f.content.slice(0, 6000)}{f.content.length > 6000 ? "\n…" : ""}</pre>
+              </details>
+            ))}
+          </div>
+        )}
+        {own && <div className="bubble">{own}</div>}
       </div>
     );
   }
@@ -242,6 +258,69 @@ function MessageView({ message, metaOverride }: { message: AppUIMessage; metaOve
   );
 }
 
+type Attachment = { id: string; name: string; status: "busy" | "ok" | "error"; note: string; content?: string };
+
+function InstructionsDialog({
+  initial,
+  onClose,
+  onSaved,
+}: {
+  initial: string;
+  onClose: () => void;
+  onSaved: (text: string) => void;
+}) {
+  const [text, setText] = useState(initial);
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  async function save() {
+    setSaving(true);
+    setErr(null);
+    const res = await fetch("/api/settings", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ instructions: text }),
+    }).catch(() => null);
+    setSaving(false);
+    if (!res?.ok) {
+      const j = (await res?.json().catch(() => null)) as { error?: string } | null;
+      setErr(j?.error ?? "Gagal menyimpan");
+      return;
+    }
+    onSaved(text);
+  }
+  return (
+    <div className="modal-back" onClick={onClose}>
+      <div className="modal" role="dialog" aria-label="Instruksi pribadi" onClick={(e) => e.stopPropagation()}>
+        <h3>Instruksi pribadi</h3>
+        <p className="muted">
+          Berlaku di semua chat Anda, termasuk chat di proyek. Contoh: siapa Anda, bahasa dan nada yang disukai, format jawaban,
+          atau hal yang perlu selalu diingat.
+        </p>
+        <textarea
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          rows={10}
+          maxLength={MAX_INSTRUCTIONS_CHARS}
+          placeholder={"Contoh:\nSaya analis keuangan di Jakarta.\nJawab dalam bahasa Indonesia santai, pakai poin-poin.\nSertakan angka dan sumber bila ada."}
+          autoFocus
+        />
+        <div className="modal-foot">
+          <span className="muted">
+            {text.length.toLocaleString("id-ID")}/{MAX_INSTRUCTIONS_CHARS.toLocaleString("id-ID")}
+          </span>
+          {err && <span className="error-inline">{err}</span>}
+          <button type="button" onClick={onClose}>
+            Batal
+          </button>
+          <button type="button" className="primary" onClick={() => void save()} disabled={saving}>
+            {saving ? "Menyimpan…" : "Simpan"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function Chat({
   id,
   initialMessages,
@@ -272,6 +351,89 @@ export function Chat({
   const projectRef = useRef(projectId);
   projectRef.current = projectId;
   const [moveError, setMoveError] = useState<string | null>(null);
+  const [style, setStyle] = useState<Style>("balanced");
+  const styleRef = useRef(style);
+  styleRef.current = style;
+  const [instructions, setInstructions] = useState("");
+  const [showInstructions, setShowInstructions] = useState(false);
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [recording, setRecording] = useState(false);
+  const [voiceNote, setVoiceNote] = useState<string | null>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const recordTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    fetch("/api/settings", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((s: { instructions: string; style: Style } | null) => {
+        if (!s) return;
+        setInstructions(s.instructions);
+        setStyle(s.style);
+      })
+      .catch(() => {});
+  }, []);
+
+  function changeStyle(next: Style) {
+    setStyle(next);
+    void fetch("/api/settings", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ style: next }),
+    }).catch(() => {});
+  }
+
+  async function addFiles(list: FileList | null) {
+    if (!list) return;
+    for (const file of Array.from(list)) {
+      const id = crypto.randomUUID();
+      setAttachments((prev) => [...prev, { id, name: file.name, status: "busy", note: "membaca file…" }]);
+      const update = (patch: Partial<Attachment>) =>
+        setAttachments((prev) => prev.map((a) => (a.id === id ? { ...a, ...patch } : a)));
+      try {
+        const content = await fileToText(file, (note) => update({ note }));
+        update({ status: "ok", content, note: `${content.length.toLocaleString("id-ID")} karakter` });
+      } catch (e) {
+        update({ status: "error", note: e instanceof Error ? e.message : "gagal dibaca" });
+      }
+    }
+  }
+
+  async function toggleRecording() {
+    if (recording) {
+      recorderRef.current?.stop();
+      return;
+    }
+    setVoiceNote(null);
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch {
+      setVoiceNote("Izin mikrofon ditolak. Aktifkan mikrofon untuk situs ini di pengaturan browser.");
+      return;
+    }
+    const rec = new MediaRecorder(stream);
+    const chunks: Blob[] = [];
+    rec.ondataavailable = (e) => e.data.size > 0 && chunks.push(e.data);
+    rec.onstop = async () => {
+      stream.getTracks().forEach((t) => t.stop());
+      if (recordTimer.current) clearTimeout(recordTimer.current);
+      setRecording(false);
+      recorderRef.current = null;
+      try {
+        const text = await transcribeRecording(new Blob(chunks, { type: rec.mimeType }), setVoiceNote);
+        if (text) setInput((cur) => (cur.trim() ? `${cur.trimEnd()} ${text}` : text));
+        setVoiceNote(text ? null : "Tidak ada suara yang terdengar.");
+      } catch (e) {
+        setVoiceNote(e instanceof Error ? e.message : "Transkripsi suara gagal.");
+      }
+    };
+    recorderRef.current = rec;
+    rec.start();
+    setRecording(true);
+    setVoiceNote("Merekam… tekan ■ untuk selesai (maks. 5 menit).");
+    recordTimer.current = setTimeout(() => rec.state === "recording" && rec.stop(), 5 * 60 * 1000);
+  }
   const { chats, projects, refresh: refreshChats } = useSidebarData();
   const bottomRef = useRef<HTMLDivElement>(null);
 
@@ -300,6 +462,7 @@ export function Chat({
               messageId,
               message: last?.role === "user" ? last : undefined,
               mode: modeRef.current,
+              style: styleRef.current,
               projectId: projectRef.current ?? undefined,
             },
           };
@@ -353,12 +516,23 @@ export function Chat({
     void refreshChats();
   }
 
+  const readyFiles = attachments.filter((a) => a.status === "ok" && a.content);
+  const filesBusy = attachments.some((a) => a.status === "busy");
+  const attachChars = readyFiles.reduce((n, a) => n + (a.content?.length ?? 0), 0);
+  const tooLong = attachChars > MAX_ATTACH_CHARS;
+
   function submit(e?: React.FormEvent) {
     e?.preventDefault();
     const text = input.trim();
-    if (!text || busy) return;
-    void sendMessage({ text });
+    if ((!text && readyFiles.length === 0) || busy || filesBusy || tooLong || recording) return;
+    void sendMessage({
+      parts: [
+        { type: "text", text: text || "Tolong baca lampiran berikut." },
+        ...readyFiles.map((a) => ({ type: "text" as const, text: attachmentText(a.name, a.content!) })),
+      ],
+    });
     setInput("");
+    setAttachments([]);
   }
 
   return (
@@ -428,42 +602,129 @@ export function Chat({
           <div ref={bottomRef} />
         </div>
         <form className="composer" onSubmit={submit}>
-          {modes.length > 1 && (
-            <select
-              aria-label="Mode"
-              value={mode}
-              onChange={(e) => setMode(e.target.value as ChatMode)}
-              disabled={busy}
-              title="Mode Uncensored memakai model tanpa tool: tidak bisa mencari di web."
-            >
-              {modes.map((m) => (
-                <option key={m} value={m}>
-                  {MODE_LABEL[m]}
-                </option>
+          {(attachments.length > 0 || voiceNote) && (
+            <div className="att-list">
+              {attachments.map((a) => (
+                <span key={a.id} className={`att-chip ${a.status}`} title={a.note}>
+                  {a.status === "busy" ? <span className="step-spin" /> : a.status === "error" ? "⚠" : "📎"} {a.name}
+                  <span className="muted"> · {a.note}</span>
+                  <button
+                    type="button"
+                    aria-label={`Hapus lampiran ${a.name}`}
+                    onClick={() => setAttachments((prev) => prev.filter((x) => x.id !== a.id))}
+                  >
+                    ✕
+                  </button>
+                </span>
               ))}
-            </select>
+              {tooLong && (
+                <span className="error-inline">
+                  Lampiran {attachChars.toLocaleString("id-ID")} karakter, maks. {MAX_ATTACH_CHARS.toLocaleString("id-ID")}. Hapus sebagian.
+                </span>
+              )}
+              {voiceNote && <span className="muted voice-note">{voiceNote}</span>}
+            </div>
           )}
-          <textarea
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) submit(e);
-            }}
-            placeholder="Tulis pesan…  (Enter kirim, Shift+Enter baris baru)"
-            rows={1}
-          />
-          {busy ? (
-            // stop() hanya berhenti membaca di browser; run di server tetap
-            // selesai dan tersimpan (lihat app/api/chat/route.ts).
-            <button type="button" onClick={() => void stop()}>
-              Berhenti
+          <div className="composer-row">
+            <input
+              ref={fileRef}
+              type="file"
+              multiple
+              accept={ACCEPT}
+              hidden
+              onChange={(e) => {
+                void addFiles(e.target.files);
+                e.target.value = "";
+              }}
+            />
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => fileRef.current?.click()}
+              disabled={busy}
+              title="Lampirkan file: PDF, Word, Excel, PowerPoint, teks/CSV, gambar, atau video"
+              aria-label="Lampirkan file"
+            >
+              📎
             </button>
-          ) : (
-            <button type="submit" disabled={!input.trim()}>
-              Kirim
+            <textarea
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) submit(e);
+              }}
+              placeholder="Tulis pesan…  (Enter kirim, Shift+Enter baris baru)"
+              rows={1}
+            />
+            <button
+              type="button"
+              className={`icon-btn${recording ? " rec" : ""}`}
+              onClick={() => void toggleRecording()}
+              disabled={busy || (!recording && voiceNote?.startsWith("meng") === true)}
+              title={recording ? "Selesai merekam" : "Bicara: suara diubah menjadi teks"}
+              aria-label={recording ? "Selesai merekam" : "Rekam suara"}
+            >
+              {recording ? "■" : "🎤"}
             </button>
-          )}
+            {busy ? (
+              // stop() hanya berhenti membaca di browser; run di server tetap
+              // selesai dan tersimpan (lihat app/api/chat/route.ts).
+              <button type="button" onClick={() => void stop()}>
+                Berhenti
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled={(!input.trim() && readyFiles.length === 0) || filesBusy || tooLong || recording}
+                title={filesBusy ? "Tunggu lampiran selesai dibaca" : undefined}
+              >
+                Kirim
+              </button>
+            )}
+          </div>
+          <div className="composer-tools">
+            <label>
+              Gaya
+              <select value={style} onChange={(e) => changeStyle(e.target.value as Style)} title={STYLE_HINT[style]}>
+                {STYLES.map((st) => (
+                  <option key={st} value={st} title={STYLE_HINT[st]}>
+                    {STYLE_LABEL[st]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {modes.length > 1 && (
+              <label>
+                Mode
+                <select
+                  value={mode}
+                  onChange={(e) => setMode(e.target.value as ChatMode)}
+                  disabled={busy}
+                  title="Mode Uncensored memakai model tanpa tool: tidak bisa mencari di web."
+                >
+                  {modes.map((m) => (
+                    <option key={m} value={m}>
+                      {MODE_LABEL[m]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <button type="button" className={`tool-btn${instructions.trim() ? " on" : ""}`} onClick={() => setShowInstructions(true)}>
+              Instruksi{instructions.trim() ? " ✓" : ""}
+            </button>
+          </div>
         </form>
+        {showInstructions && (
+          <InstructionsDialog
+            initial={instructions}
+            onClose={() => setShowInstructions(false)}
+            onSaved={(t) => {
+              setInstructions(t);
+              setShowInstructions(false);
+            }}
+          />
+        )}
       </main>
     </div>
   );

@@ -231,3 +231,37 @@ body { overflow: hidden; }
 .story-current { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .story-sync { color: var(--muted); font-size: 12px; white-space: nowrap; }
 .story-sync.error { color: var(--danger); }
+
+/* Composer: lampiran, suara, gaya, instruksi */
+form.composer { flex-direction: column; }
+.composer-row { display: flex; gap: 8px; align-items: flex-end; }
+.composer-row textarea { flex: 1; resize: none; background: var(--panel); color: var(--text); border: 1px solid var(--border);
+  border-radius: 8px; padding: 10px; font: inherit; min-height: 44px; max-height: 200px; }
+.icon-btn { width: 44px; height: 44px; padding: 0; display: inline-flex; align-items: center; justify-content: center; font-size: 18px; flex: none; }
+.icon-btn.rec { background: rgba(251, 113, 133, 0.18); border-color: var(--danger); color: var(--danger); animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .55; } }
+.composer-tools { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+.composer-tools label { display: inline-flex; align-items: center; gap: 6px; }
+.composer-tools select { height: 28px; }
+.tool-btn { font-size: 12px; padding: 4px 10px; border-radius: 999px; color: var(--muted); }
+.tool-btn.on { color: var(--accent); border-color: rgba(129, 140, 248, 0.5); }
+.att-list { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.att-list.sent { justify-content: flex-end; margin-bottom: 6px; }
+.att-chip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; border: 1px solid var(--border); background: var(--panel);
+  border-radius: 8px; padding: 3px 4px 3px 8px; font-size: 12px; }
+.att-chip.error { border-color: var(--danger); color: var(--danger); }
+.att-chip button { background: transparent; border: none; color: var(--muted); padding: 0 4px; cursor: pointer; }
+.att-chip button:hover { color: var(--text); }
+details.att-chip { display: block; padding: 4px 10px; max-width: min(560px, 100%); }
+details.att-chip summary { cursor: pointer; }
+details.att-chip pre { white-space: pre-wrap; word-break: break-word; max-height: 260px; overflow: auto; color: var(--muted); font-size: 12px; }
+.voice-note { font-size: 12px; }
+.modal-back { position: fixed; inset: 0; background: rgba(2, 6, 23, 0.7); display: flex; align-items: center; justify-content: center; z-index: 50; padding: 16px; }
+.modal { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 18px; width: min(560px, 100%); }
+.modal h3 { margin: 0 0 6px; }
+.modal p { margin: 0 0 10px; font-size: 13px; }
+.modal textarea { width: 100%; box-sizing: border-box; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 10px; font: inherit; resize: vertical; }
+.modal-foot { display: flex; align-items: center; gap: 8px; margin-top: 10px; justify-content: flex-end; flex-wrap: wrap; }
+.modal-foot .muted:first-child { margin-right: auto; font-size: 12px; }
+button.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+button.primary:hover:not(:disabled) { background: var(--brand-hover); }
